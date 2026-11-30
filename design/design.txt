@@ -8,14 +8,22 @@ Backend features:
 
 The frontend should be a React web interface with these features:
 - Structure search, chemical editor, list all bottles found
-- Checkout chemical to a user, checkin chemical to the kemiförråd
+- Checkout chemical to a user, checkin chemical to the a location
 - Discard a bottle (don't delete it from the database, mark it as Discarded)
 - Register a new bottle, with Structure
 
 
 
 Tools:
-- We need the possibility to import data to the database, there is an Excel: import/KLARA_2026-11-24_1023.xlsx this is the 
+- We need the possibility to import data to the database, there is an Excel: import/KLARA_2026-11-24_1023.xlsx this is the current
+inventory in the old system.
+Noticable columns in the Excel sheet include:
+- "Streckkod" this is the barcode of the bottle. I would like a column named bottle_id in the new system
+- "KLARA id" this is the "compound_id" in the old system.
+- "Rum" this is the location of the bottle in the old system. A user can be a location, see the file import\CIMS_users.txt for a list of users. When we import the data into the new system the first column (r1699) should be used as location.
+
 
 
 Given the structure of the Excel sheet what database structure should we create in mysql?
+
+
