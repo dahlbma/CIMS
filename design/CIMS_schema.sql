@@ -1,23 +1,44 @@
--- CIMS starter schema for MySQL 8.0+
--- One reagent/catalogue record can have many physical bottles.
--- Review the import assumptions in CIMS_implementation_plan_sample_refined.md
--- before loading the full 23,000-row KLARA export.
+-- CIMS schema for MySQL 8.0+
+--
+-- Modeled on the actual KLARA export import/KLARA_2026-11-24_1023.xlsx
+-- (Sheet1, 22 columns, 22,765 data rows, profiled 2026-11-30) and the user
+-- list import/CIMS_users.txt. Read CIMS_implementation_plan_sample_refined.md
+-- before loading data.
+--
+-- Key decisions:
+--   * bottles.bottle_id  -- the old 'Streckkod' barcode is the primary key of
+--     bottles. The 7 duplicated barcodes in the export are old-system
+--     double-entries (user verification pending); the import keeps one bottle
+--     per barcode. The 86 'Inventering' rows without a barcode get generated
+--     placeholder ids ('TMP-00001', is_placeholder_id = 1) until real labels
+--     are printed.
+--   * compound.cims_id   -- the old 'KLARA id' value is carried over unchanged
+--     as the compound's own primary key (CIMS_ID). Newly registered compounds
+--     continue the AUTO_INCREMENT sequence above the highest imported value.
+--   * locations          -- one table for both room locations and user
+--     locations. In the old export 'Rum' holds either a room label
+--     ('a5400-Org') or a person's display name; person names are mapped via
+--     CIMS_users.txt to a user code ('r1699'), which becomes the label of a
+--     USER location.
+--   * Rows with Typ='Max lagrad mängd' (50 rows) and rows without Typ (98
+--     rows) are not bottles; they update compound-level fields or create
+--     compound-only records.
 
 CREATE DATABASE IF NOT EXISTS CIMS
   CHARACTER SET utf8mb4
   COLLATE utf8mb4_0900_ai_ci;
 USE CIMS;
 
+-- CIMS users. The natural key is the code from the first column of
+-- CIMS_users.txt (e.g. 'r1699'); the display name is the second column.
 CREATE TABLE users (
-    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    external_user_code VARCHAR(32) NULL,
+    user_code VARCHAR(32) NOT NULL,
     display_name VARCHAR(160) NOT NULL,
     email VARCHAR(255) NULL,
     is_active TINYINT(1) NOT NULL DEFAULT 1,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    PRIMARY KEY (id),
-    UNIQUE KEY uq_users_external_code (external_user_code),
+    PRIMARY KEY (user_code),
     KEY ix_users_display_name (display_name)
 ) ENGINE=InnoDB;
 
@@ -29,37 +50,49 @@ CREATE TABLE departments (
     UNIQUE KEY uq_departments_name (name)
 ) ENGINE=InnoDB;
 
-CREATE TABLE storage_locations (
+-- One row per distinct storage place.
+--   ROOM: label is the old 'Rum' room label (e.g. 'a5400-Org',
+--         'On top of locker chem store').
+--   USER: label equals the user code and user_code is set; used when a bottle
+--         is "at" a person (old 'Rum' held the person's display name).
+CREATE TABLE locations (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    building VARCHAR(128) NOT NULL DEFAULT '',
-    floor VARCHAR(128) NOT NULL DEFAULT '',
-    room VARCHAR(128) NOT NULL DEFAULT '',
-    storage_label VARCHAR(128) NOT NULL DEFAULT '',
+    label VARCHAR(128) NOT NULL,
+    kind ENUM('ROOM', 'USER') NOT NULL DEFAULT 'ROOM',
+    user_code VARCHAR(32) NULL,
     is_active TINYINT(1) NOT NULL DEFAULT 1,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
-    UNIQUE KEY uq_storage_location (building, floor, room, storage_label)
+    UNIQUE KEY uq_locations_label (label),
+    KEY ix_locations_user_code (user_code),
+    CONSTRAINT chk_locations_kind_user
+      CHECK ((kind = 'USER' AND user_code IS NOT NULL)
+           OR (kind = 'ROOM' AND user_code IS NULL)),
+    CONSTRAINT fk_locations_user
+      FOREIGN KEY (user_code) REFERENCES users(user_code)
+      ON UPDATE CASCADE ON DELETE RESTRICT
 ) ENGINE=InnoDB;
 
-CREATE TABLE reagents (
-    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    klara_id BIGINT UNSIGNED NULL,
+-- One row per compound (old KLARA catalogue entry). cims_id is seeded with
+-- the old 'KLARA id' value; new compounds continue the auto-increment.
+CREATE TABLE compound (
+    cims_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     name VARCHAR(512) NOT NULL,
     cas_number VARCHAR(32) NULL,
     ec_number VARCHAR(32) NULL,
     molecular_weight DECIMAL(16,6) NULL,
+    max_stored_quantity_value DECIMAL(16,6) NULL,
+    max_stored_quantity_unit VARCHAR(20) NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    PRIMARY KEY (id),
-    UNIQUE KEY uq_reagents_klara_id (klara_id),
-    KEY ix_reagents_name (name(191)),
-    KEY ix_reagents_cas (cas_number),
-    KEY ix_reagents_ec (ec_number)
+    PRIMARY KEY (cims_id),
+    KEY ix_compound_name (name(191)),
+    KEY ix_compound_cas (cas_number),
+    KEY ix_compound_ec (ec_number)
 ) ENGINE=InnoDB;
 
-CREATE TABLE reagent_structures (
-    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    reagent_id BIGINT UNSIGNED NOT NULL,
+CREATE TABLE compound_structures (
+    cims_id BIGINT UNSIGNED NOT NULL,
     source_smiles TEXT NULL,
     canonical_smiles TEXT NULL,
     inchi TEXT NULL,
@@ -70,12 +103,11 @@ CREATE TABLE reagent_structures (
     parse_status ENUM('UNPROCESSED', 'VALID', 'INVALID', 'UNSUPPORTED') NOT NULL DEFAULT 'UNPROCESSED',
     parse_error TEXT NULL,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    PRIMARY KEY (id),
-    UNIQUE KEY uq_reagent_structures_reagent (reagent_id),
-    KEY ix_reagent_structures_inchikey (inchikey),
-    CONSTRAINT fk_reagent_structures_reagent
-      FOREIGN KEY (reagent_id) REFERENCES reagents(id)
-      ON UPDATE RESTRICT ON DELETE RESTRICT
+    PRIMARY KEY (cims_id),
+    KEY ix_compound_structures_inchikey (inchikey),
+    CONSTRAINT fk_compound_structures_compound
+      FOREIGN KEY (cims_id) REFERENCES compound(cims_id)
+      ON UPDATE CASCADE ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 CREATE TABLE import_batches (
@@ -84,7 +116,7 @@ CREATE TABLE import_batches (
     file_sha256 CHAR(64) NOT NULL,
     sheet_name VARCHAR(128) NULL,
     status ENUM('UPLOADED', 'VALIDATING', 'VALIDATED', 'IMPORTED', 'PARTIAL', 'FAILED') NOT NULL DEFAULT 'UPLOADED',
-    uploaded_by_user_id BIGINT UNSIGNED NULL,
+    uploaded_by_user_code VARCHAR(32) NULL,
     total_rows INT UNSIGNED NOT NULL DEFAULT 0,
     valid_rows INT UNSIGNED NOT NULL DEFAULT 0,
     warning_rows INT UNSIGNED NOT NULL DEFAULT 0,
@@ -96,90 +128,64 @@ CREATE TABLE import_batches (
     PRIMARY KEY (id),
     UNIQUE KEY uq_import_batches_sha256 (file_sha256),
     CONSTRAINT fk_import_batches_uploaded_by
-      FOREIGN KEY (uploaded_by_user_id) REFERENCES users(id)
-      ON UPDATE RESTRICT ON DELETE SET NULL
+      FOREIGN KEY (uploaded_by_user_code) REFERENCES users(user_code)
+      ON UPDATE CASCADE ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
+-- One row per physical bottle. bottle_id is the old 'Streckkod' barcode.
+-- 'Bäst före' arrives verbatim in expiry_raw; expiry_date stays NULL until
+-- KLARA's convention for the value '0' is confirmed (working assumption:
+-- '0' means no expiry specified).
 CREATE TABLE bottles (
-    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    reagent_id BIGINT UNSIGNED NOT NULL,
-    barcode VARCHAR(64) NULL,
+    bottle_id VARCHAR(64) NOT NULL,
+    cims_id BIGINT UNSIGNED NOT NULL,
     source_record_type VARCHAR(80) NULL,
     quantity_value DECIMAL(16,6) NULL,
     quantity_unit VARCHAR(20) NULL,
-    batch_number VARCHAR(160) NULL,
-    article_number VARCHAR(160) NULL,
-    quality VARCHAR(120) NULL,
-    concentration VARCHAR(120) NULL,
-    expiry_date DATE NULL,
-    expiry_raw VARCHAR(80) NULL,
+    shelf_label VARCHAR(160) NULL,
     comment_text TEXT NULL,
-    requester_raw VARCHAR(255) NULL,
-    requester_user_id BIGINT UNSIGNED NULL,
+    expiry_raw VARCHAR(80) NULL,
+    expiry_date DATE NULL,
     location_id BIGINT UNSIGNED NULL,
     department_id BIGINT UNSIGNED NULL,
     status ENUM('AVAILABLE', 'CHECKED_OUT', 'DISCARDED', 'MISSING') NOT NULL DEFAULT 'AVAILABLE',
-    checked_out_to_user_id BIGINT UNSIGNED NULL,
-    checked_out_by_user_id BIGINT UNSIGNED NULL,
-    checked_out_at DATETIME NULL,
-    discarded_by_user_id BIGINT UNSIGNED NULL,
-    discarded_at DATETIME NULL,
+    is_placeholder_id TINYINT(1) NOT NULL DEFAULT 0,
     discard_reason TEXT NULL,
     import_batch_id BIGINT UNSIGNED NULL,
     import_row_number INT UNSIGNED NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    PRIMARY KEY (id),
-    UNIQUE KEY uq_bottles_barcode (barcode),
-    KEY ix_bottles_reagent_status (reagent_id, status),
+    PRIMARY KEY (bottle_id),
+    KEY ix_bottles_compound_status (cims_id, status),
     KEY ix_bottles_location_status (location_id, status),
     KEY ix_bottles_department (department_id),
-    KEY ix_bottles_checked_out_to (checked_out_to_user_id),
+    KEY ix_bottles_status (status),
     KEY ix_bottles_expiry_date (expiry_date),
     KEY ix_bottles_import_row (import_batch_id, import_row_number),
-    CONSTRAINT fk_bottles_reagent
-      FOREIGN KEY (reagent_id) REFERENCES reagents(id)
-      ON UPDATE RESTRICT ON DELETE RESTRICT,
-    CONSTRAINT fk_bottles_requester
-      FOREIGN KEY (requester_user_id) REFERENCES users(id)
-      ON UPDATE RESTRICT ON DELETE SET NULL,
+    CONSTRAINT fk_bottles_compound
+      FOREIGN KEY (cims_id) REFERENCES compound(cims_id)
+      ON UPDATE CASCADE ON DELETE RESTRICT,
     CONSTRAINT fk_bottles_location
-      FOREIGN KEY (location_id) REFERENCES storage_locations(id)
-      ON UPDATE RESTRICT ON DELETE SET NULL,
+      FOREIGN KEY (location_id) REFERENCES locations(id)
+      ON UPDATE CASCADE ON DELETE SET NULL,
     CONSTRAINT fk_bottles_department
       FOREIGN KEY (department_id) REFERENCES departments(id)
-      ON UPDATE RESTRICT ON DELETE SET NULL,
-    CONSTRAINT fk_bottles_checked_out_to
-      FOREIGN KEY (checked_out_to_user_id) REFERENCES users(id)
-      ON UPDATE RESTRICT ON DELETE RESTRICT,
-    CONSTRAINT fk_bottles_checked_out_by
-      FOREIGN KEY (checked_out_by_user_id) REFERENCES users(id)
-      ON UPDATE RESTRICT ON DELETE SET NULL,
-    CONSTRAINT fk_bottles_discarded_by
-      FOREIGN KEY (discarded_by_user_id) REFERENCES users(id)
-      ON UPDATE RESTRICT ON DELETE SET NULL,
+      ON UPDATE CASCADE ON DELETE SET NULL,
     CONSTRAINT fk_bottles_import_batch
       FOREIGN KEY (import_batch_id) REFERENCES import_batches(id)
-      ON UPDATE RESTRICT ON DELETE SET NULL,
+      ON UPDATE CASCADE ON DELETE SET NULL,
     CONSTRAINT chk_bottles_quantity_nonnegative
-      CHECK (quantity_value IS NULL OR quantity_value >= 0),
-    CONSTRAINT chk_bottles_checkout_fields
-      CHECK (
-        (status = 'CHECKED_OUT' AND checked_out_to_user_id IS NOT NULL AND checked_out_at IS NOT NULL)
-        OR
-        (status <> 'CHECKED_OUT' AND checked_out_to_user_id IS NULL AND checked_out_at IS NULL)
-      )
+      CHECK (quantity_value IS NULL OR quantity_value >= 0)
 ) ENGINE=InnoDB;
 
 CREATE TABLE bottle_events (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    bottle_id BIGINT UNSIGNED NOT NULL,
+    bottle_id VARCHAR(64) NOT NULL,
     event_type ENUM(
       'REGISTERED', 'CHECKED_OUT', 'CHECKED_IN', 'DISCARDED', 'RESTORED',
       'MOVED', 'QUANTITY_ADJUSTED', 'COMMENTED'
     ) NOT NULL,
-    actor_user_id BIGINT UNSIGNED NULL,
-    recipient_user_id BIGINT UNSIGNED NULL,
+    actor_user_code VARCHAR(32) NULL,
     from_location_id BIGINT UNSIGNED NULL,
     to_location_id BIGINT UNSIGNED NULL,
     previous_status VARCHAR(24) NULL,
@@ -189,22 +195,19 @@ CREATE TABLE bottle_events (
     occurred_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     KEY ix_bottle_events_bottle_time (bottle_id, occurred_at),
-    KEY ix_bottle_events_actor_time (actor_user_id, occurred_at),
+    KEY ix_bottle_events_actor_time (actor_user_code, occurred_at),
     CONSTRAINT fk_bottle_events_bottle
-      FOREIGN KEY (bottle_id) REFERENCES bottles(id)
-      ON UPDATE RESTRICT ON DELETE RESTRICT,
+      FOREIGN KEY (bottle_id) REFERENCES bottles(bottle_id)
+      ON UPDATE CASCADE ON DELETE RESTRICT,
     CONSTRAINT fk_bottle_events_actor
-      FOREIGN KEY (actor_user_id) REFERENCES users(id)
-      ON UPDATE RESTRICT ON DELETE SET NULL,
-    CONSTRAINT fk_bottle_events_recipient
-      FOREIGN KEY (recipient_user_id) REFERENCES users(id)
-      ON UPDATE RESTRICT ON DELETE SET NULL,
+      FOREIGN KEY (actor_user_code) REFERENCES users(user_code)
+      ON UPDATE CASCADE ON DELETE SET NULL,
     CONSTRAINT fk_bottle_events_from_location
-      FOREIGN KEY (from_location_id) REFERENCES storage_locations(id)
-      ON UPDATE RESTRICT ON DELETE SET NULL,
+      FOREIGN KEY (from_location_id) REFERENCES locations(id)
+      ON UPDATE CASCADE ON DELETE SET NULL,
     CONSTRAINT fk_bottle_events_to_location
-      FOREIGN KEY (to_location_id) REFERENCES storage_locations(id)
-      ON UPDATE RESTRICT ON DELETE SET NULL
+      FOREIGN KEY (to_location_id) REFERENCES locations(id)
+      ON UPDATE CASCADE ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
 CREATE TABLE import_staging_rows (
@@ -216,8 +219,8 @@ CREATE TABLE import_staging_rows (
     raw_row JSON NOT NULL,
     validation_status ENUM('PENDING', 'VALID', 'WARNING', 'ERROR', 'IMPORTED', 'SKIPPED') NOT NULL DEFAULT 'PENDING',
     validation_messages JSON NULL,
-    reagent_id BIGINT UNSIGNED NULL,
-    bottle_id BIGINT UNSIGNED NULL,
+    cims_id BIGINT UNSIGNED NULL,
+    bottle_id VARCHAR(64) NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     UNIQUE KEY uq_import_staging_batch_row (import_batch_id, source_row_number),
@@ -225,20 +228,43 @@ CREATE TABLE import_staging_rows (
     KEY ix_import_staging_klara (source_klara_id),
     CONSTRAINT fk_import_staging_batch
       FOREIGN KEY (import_batch_id) REFERENCES import_batches(id)
-      ON UPDATE RESTRICT ON DELETE RESTRICT,
-    CONSTRAINT fk_import_staging_reagent
-      FOREIGN KEY (reagent_id) REFERENCES reagents(id)
-      ON UPDATE RESTRICT ON DELETE SET NULL,
+      ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT fk_import_staging_compound
+      FOREIGN KEY (cims_id) REFERENCES compound(cims_id)
+      ON UPDATE CASCADE ON DELETE SET NULL,
     CONSTRAINT fk_import_staging_bottle
-      FOREIGN KEY (bottle_id) REFERENCES bottles(id)
-      ON UPDATE RESTRICT ON DELETE SET NULL
+      FOREIGN KEY (bottle_id) REFERENCES bottles(bottle_id)
+      ON UPDATE CASCADE ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
--- Notes for implementation:
--- 1) Convert blank barcode cells to NULL before insert. Empty strings would collide
---    under uq_bottles_barcode; multiple NULL values are allowed by MySQL.
--- 2) Keep the literal KLARA expiry field in bottles.expiry_raw. Populate expiry_date
---    only after the meaning of values such as "0" is confirmed.
--- 3) Treat bottles as durable inventory records. The application should not DELETE
---    bottle rows; use status='DISCARDED' and append a bottle_events record.
--- 4) The importer should stage and validate the entire workbook before committing.
+-- Notes for the importer (see plan section 4, Phase 2):
+-- 1) Placeholder ids: the 86 'Inventering' rows without a 'Streckkod' get
+--    bottle_id = 'TMP-#####' (sequential) and is_placeholder_id = 1. When a
+--    real barcode label is later printed, UPDATE bottles SET bottle_id =
+--    <real barcode>; all foreign keys follow via ON UPDATE CASCADE.
+-- 2) Duplicate barcodes (7 pairs, all adjacent double-entries): import one
+--    bottle per barcode, preferring the row with the complete data (in the
+--    current export that is the first row of each pair, which also carries
+--    Molekylvikt and Smiles), and mark the other staging row SKIPPED.
+-- 3) 'Bäst före' contains only the value '0' (4,471 rows). Keep it in
+--    expiry_raw and leave expiry_date NULL until the convention is confirmed.
+-- 4) 'Byggnad' = the literal text 'Byggnad' is a header artifact (22 rows);
+--    treat as NULL. 'Byggnad' and 'Våning' are otherwise nearly constant and
+--    are preserved in import_staging_rows.raw_row only.
+-- 5) 'Rum' person names are mapped to user codes by matching the display
+--    names in CIMS_users.txt. Unmapped names -> bottle.location_id NULL plus
+--    a warning row in the import report (2026-11-30: 'Klingegård, Fredrik',
+--    25 rows, present in the users file without a code; 'Ranty, Emma',
+--    1 row, absent from the users file).
+-- 6) Typ='Max lagrad mängd' rows (50) never create bottles; they fill
+--    compound.max_stored_quantity_value/unit.
+-- 7) Rows without Typ (98, none with a quantity) create/update the compound
+--    only.
+-- 8) CAS values 'n.a.'/'N.A.'/'n/a'/'N/A' -> NULL plus warning; '90914-08-02'
+--    -> warning (nonstandard format).
+-- 9) The export columns Batch, Artikel, Kvalitet, Koncentration are 100%
+--    empty and 'Beställare' holds 7 initial-like values; they are kept in
+--    raw_row only. If future exports populate them, add bottles columns in a
+--    migration.
+-- 10) Bottles are durable inventory records: the application must never
+--     DELETE bottle rows; use status='DISCARDED' plus a bottle_events row.
