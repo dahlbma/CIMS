@@ -1,0 +1,21 @@
+This is the design requirement for the new CBCS/DDD Compound Inventory Management System (CIMS)
+
+Backend should be a python flask server that connects to our local mysql database where we store the data of the local chemicals.
+
+Backend features:
+- Use the mysql database schema CIMS
+- 
+
+The frontend should be a React web interface with these features:
+- Structure search, chemical editor, list all bottles found
+- Checkout chemical to a user, checkin chemical to the kemiförråd
+- Discard a bottle (don't delete it from the database, mark it as Discarded)
+- Register a new bottle, with Structure
+
+
+
+Tools:
+- We need the possibility to import data to the database, there is an Excel: import/KLARA_2026-11-24_1023.xlsx this is the 
+
+
+Given the structure of the Excel sheet what database structure should we create in mysql?
