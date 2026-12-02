@@ -1,203 +1,290 @@
-# CIMS – implementation plan and data model
+# CIMS - implementation plan and data model
 
-Backend: Python Flask + local MySQL (database `CIMS`). Frontend: React. The companion file `CIMS_schema.sql` contains the DDL.
+Backend: Python + FastAPI, SQLAlchemy/Alembic and a local MySQL 8.0+ database named `CIMS`. Frontend: React + TypeScript. The companion file `CIMS_schema.sql` contains the initial DDL.
 
-## 1. What the KLARA export tells us
+## 1. Source files and verified import facts
 
-The workbook `import/KLARA_2026-11-24_1023.xlsx` is the current full inventory export from the old system: one sheet (`Sheet1`), 22 columns, one header row and **22,765 data rows** (profiled 2026-11-30 with openpyxl; script `import/dup_barcodes.py` is kept for re-verification).
+### 1.1 Primary inventory source: the 2026 CSV
 
-Columns: `Produkt`, `CAS`, `EG-nummer`, `Streckkod`, `Molekylvikt`, `Typ`, `Mängd`, `Enhet`, `Byggnad`, `Våning`, `Rum`, `Lagring`, `Avdelning`, `Kommentar`, `Beställare`, `Bäst före`, `Batch`, `Artikel`, `Kvalitet`, `Koncentration`, `KLARA id`, `Smiles`.
+`import/CBCSINVENTORY_2026-10-28-123400_2026.csv` is the primary migration source. It is a 41-column, semicolon-separated, single-byte/Windows-1252-style export with CRLF line endings. The importer must decode it explicitly (or detect the encoding), then write UTF-8 JSON/database values; it must not pass the bytes through as UTF-8.
 
-Observed facts:
+The accompanying `import/explanation_Registreringsuppgifter.pdf` describes every CSV column. The file contains **22,954 data rows** for year 2026:
 
-- **Compounds.** `KLARA id` is present and purely numeric on every row; there are 14,384 distinct values, so the export covers 14,384 compounds. 4,581 compounds have more than one row (bottle). Within one KLARA id the values of `Produkt`, `CAS` and `Smiles` never conflict (0 inconsistent groups), so the KLARA id is a safe compound key.
-- **Bottles.** 22,531 rows carry a `Streckkod`; every one of them is `Typ='Inventering'` (19,608) or `Typ='Inköp'` (2,923). Barcodes are numeric-looking strings and `B`-prefixed alphanumerics such as `B14144` — store as text. There are **7 barcodes that each occur twice**, always as two adjacent rows that are duplicates of each other (6 pairs are n-Butyllithium 2.5 M, KLARA 19256, where the second row additionally lacks `Molekylvikt`/`Smiles`; one pair, `B53616`, is fully identical). These are old-system double entries; the owner is verifying them. The import keeps one bottle per barcode.
-- **Rows without a barcode (234).** 86 are `Typ='Inventering'` with quantity and location — real bottles that simply have no label yet. 50 are `Typ='Max lagrad mängd'` (max stored amount per compound, e.g. Aceton 10 liter) — policy notes, not bottles. 98 have no `Typ` and no `Mängd` at all — compound-level records (16 of them also carry the artifact value `Byggnad='Byggnad'`).
-- **Location.** `Byggnad` is nearly constant (`95:71 Scilifelab Alpha`; 22 rows hold the literal header text `Byggnad`). `Våning` has two meaningful values: `Alfa 5` (22,138 rows) and `Users CIMS` (605 rows). `Rum` has 35 distinct values: about 18 room/place labels (`a5400-Org`, `a5250-Fridge`, `A5300`, `A5690 CBCS Biochemistry lab`, `On top of locker chem store`, …) and 15 person names (`Henriksson, Martin` — 130 rows, `Haraldsson, Martin` — 91, …). **545 rows** name a person that maps to a code in `CIMS_users.txt`; all of them have `Våning='Users CIMS'` and no `Lagring`. 26 person rows do not map: `Klingegård, Fredrik` (25 rows — in the users file but without a code) and `Ranty, Emma` (1 row — not in the users file). The remaining 34 `Users CIMS` rows are the room label `On top of locker chem store`.
-- `Lagring` is the shelf/box position inside the room (1,650 distinct values such as `L04/64c`, `Chemistry fridge 1/Box F2`); empty for person-location rows.
-- **Quantities.** `Mängd` is numeric wherever present (21,235 rows). Units seen: `g` 17,106; `ml` 2,117; `mg` 1,666; `kg` 162; `liter` 160; `ul` 10; `units` 7; `Kit` 5; `ug` 2; missing 1,530.
-- **Expiry.** `Bäst före` contains a single value, `0` (4,471 rows); everything else is empty. Working assumption: `0` = "no expiry specified", so the raw value is kept and `expiry_date` stays NULL.
-- **Data quality.** `CAS` missing 399 rows, plus 5 nonstandard values (`n.a.`, `N.A.`, `n/a`, `N/A`, `90914-08-02`). `Smiles` missing 1,792 rows; `Molekylvikt` missing 1,808; `EG-nummer` missing 10,321. `Batch`, `Artikel`, `Kvalitet`, `Koncentration` are empty in **all** 22,765 rows. `Beställare` holds 7 initial-like values (`mh`, `tk`). `Avdelning` is a single value on every row: `A5- CBCS-Annika Jensen (MBB-KI)`.
-- **SMILES values** include stereochemistry and salts; at least one carries a `|...|` extension (`|&1:2,8,r|`), so the parser choice must be tested against CXSMILES-style annotations. Preserve the imported string exactly; create canonical/isomeric representations separately.
+- **Compounds:** 14,399 distinct `Klaraid` values. `Klaraid` remains the carried-over CIMS compound identifier.
+- **Registrations:** 16,078 distinct `Inventoryid` values. An inventory registration is the annual registration of one KLARA product at one organization and room; it can own several transactions.
+- **Physical-bottle rows:** 22,777 rows have `transtyp='Inventering'` (20,027) or `transtyp='Inköp'` (2,750). Of these, 22,691 have a unique `Barcode`; the remaining 86 `Inventering` rows have no barcode and become placeholder bottles.
+- **Non-bottle rows:** 50 `Max lagrad mängd`, 98 `rumsplacering`, and 29 `Skåpsplacering` rows. These update registration/location metadata or are retained as placement-only staging records; they do not create bottles.
+- **Transaction identity:** 22,856 rows have a unique `transid`; only the 98 `rumsplacering` rows lack one. `Inventoryid` and `transid` are recreated during a yearly copy, so they are source metadata, not permanent physical-bottle identities. `Barcode` survives yearly copying and is the stable bottle key.
+- **Current-location hierarchy:** 34 `Roomid` values are consistent with their `Room` labels. There are 1,700 distinct `Storageid` values; 1,693 have a `StorageBarcodeId`. Seven storage IDs, on 35 rows, have no storage barcode and remain addressable by stable KLARA `Storageid`.
+- **Discard status:** 222 rows have a transaction `Discarded` date; 147 rows carry the product-level `kasserad` date. The importer must preserve these as discarded history rather than dropping them.
+- **Users:** 690 rows have `floor='Users CIMS'`. They comprise 654 personal-destination rows and the 36-row physical room `On top of locker chem store`. Fifteen personal destinations use `RoomBarcodeId` values such as `r1697` as their user code. Another five users appear as `Temporary users|...` storage paths under A5300, where `StorageBarcodeId` is their user code.
+- `Storage` is a full, pipe-delimited path (`L04|64c`, `Chemistry fridge 1|Box F2`, and so on). It is kept as one terminal sub-location path in CIMS; splitting every level is not required for the first release.
 
-### The user file
+The CSV now supplies richer, operational data that must be stored: `Inventoryid`, `transid`, normalized amount/unit, supplier, batch, free text, import country, placement records, and discarded dates. It does not contain SMILES, molecular weight, or the old EG number.
 
-`import/CIMS_users.txt` contains 24 well-formed `code Name` lines (first column codes like `r1699`, second column display names like `Wallner, Olle`), one name without a code (`Klingegård, Fredrik`), and one unstructured line (`SL31894  rummet`). Only the well-formed pairs are imported automatically; the other lines are kept for manual reconciliation. Note that in the Excel export, people appear in `Rum` **by display name**, not by code — the importer must match on the name and then store the code.
+### 1.2 Supplemental chemistry source: the older workbook
 
-## 2. Core modelling decision
+`import/KLARA_2026-11-24_1023.xlsx` contains the older 22-column view with **22,765 rows** and 14,384 distinct KLARA IDs. It remains useful for chemistry-only fields (`Smiles`, molecular weight, and `EG-nummer`) that are absent from the CSV. It must not be loaded independently as a second current-inventory snapshot.
 
-Two distinct entities:
+The two files are snapshots rather than byte-identical copies:
 
-1. **Compound** (table `compound`) – the catalogue-level record describing what the material is; one compound can have many bottles. The old `KLARA id` value is carried over unchanged as the compound's own primary key **`cims_id`** (CIMS_ID). Newly registered compounds continue the auto-increment sequence above the highest imported value.
-2. **Bottle** (table `bottles`) – one physical container. The old `Streckkod` barcode is the bottle's own primary key **`bottle_id`**. Every barcoded export row is one bottle; the 86 label-less `Inventering` rows become bottles with generated placeholder ids (`TMP-#####`, `is_placeholder_id = 1`) until a real label is printed (the PK is then updated; all foreign keys follow via `ON UPDATE CASCADE`).
+- The CSV has 64 KLARA IDs absent from the workbook and the workbook has 49 absent from the CSV.
+- The CSV has 22,691 distinct bottle barcodes; 239 are CSV-only and 72 workbook barcodes are absent from the CSV. The discarded rows in the CSV are part of its richer history.
+- The workbook's seven duplicated barcodes are not duplicated in the CSV. The CSV barcode set is unique.
 
-Do not merge compound records using name or CAS alone; the carried-over KLARA id is the match key. Rows whose records conflict on name/CAS/SMILES within one KLARA id should be flagged for review (no conflicts exist in the current export).
+Use the CSV as the authoritative current migration inventory. Join the workbook chemistry supplement by `Klaraid`/`KLARA id`; create current inventory only from CSV bottle rows. An unmatched workbook-only compound may be retained as a source staging record for review, but must not silently recreate a missing bottle.
 
-**Users can be locations.** The `locations` table holds both room locations (label = the old `Rum` room label) and user locations (label = the user code, linked to `users`). A bottle always has its current location; "checked out to a user" simply means its location is a USER location. This matches the requirement that on import the first column of `CIMS_users.txt` (e.g. `r1699`) is used as the location when `Rum` holds a person's name.
+### 1.3 User file
 
-**Rows that are not bottles.** `Typ='Max lagrad mängd'` (50 rows) fills `compound.max_stored_quantity_value/unit`. Rows without `Typ` (98 rows, none with a quantity) create/update the compound only. All raw row data is preserved in `import_staging_rows.raw_row` regardless.
+`import/CIMS_users.txt` supplies 24 well-formed `user_code display_name` pairs plus incomplete/manual lines. The CSV is more authoritative for personal-location codes in this snapshot:
+
+- `Klingegård, Fredrik` has `RoomBarcodeId='r1706'`, but the user file currently contains the name without a code.
+- `Ranty, Emma` has `RoomBarcodeId='r7135'`, but is absent from the user file.
+- The CSV's `Scobie, Martin` corresponds to `r1719 Scobie` in the user file.
+
+The importer creates user-sub-location candidates from personal `Room` destinations and from storage records whose `StorageBarcodeId` is a confirmed user code. It reports aliases/new users for confirmation rather than silently treating every `r...` barcode as a person. `On top of locker chem store` remains a room. The five `Temporary users|...` rows are merged into `USER` sub-locations rather than duplicated as both storage and user records.
+
+## 2. Core modelling decisions
+
+### 2.1 Compound
+
+`compound` is the catalogue-level chemical record. Its own primary key, `cims_id`, is the old `Klaraid`/`KLARA id` value. New compounds continue the MySQL `AUTO_INCREMENT` sequence above the largest imported ID.
+
+Compound identity never uses name or CAS alone. `Klaraid` is the merge key; conflicting prefix/name/CAS/structure data for one ID is retained in staging and reported.
+
+The CSV maps `prefix` and `prodnam` separately so the original sort/name components are not lost. `Egetnamn` is registration-local and belongs to `inventory_registrations.local_name`, not to the compound catalogue name.
+
+### 2.2 Annual inventory registration
+
+`inventory_registrations` represents `Inventoryid`: one product registered for a year at an organization and home room. It stores:
+
+- the source year and `Inventoryid`;
+- the compound and department;
+- the home/root room destination;
+- local display name and product-level `Kommentar`;
+- the `Max lagrad mängd` limit;
+- the product-level `kasserad` date.
+
+`source_year + source_inventory_id` is unique. Because yearly copying generates new inventory IDs, these values are not used as bottle identity.
+
+### 2.3 Bottle
+
+`bottles` represents a physical container. For a barcoded CSV row, `bottle_id = Barcode`. Every one of the 86 label-less `Inventering` rows receives a deterministic placeholder such as `TMP-2843384` derived from `transid` and is marked `is_placeholder_id=1`. When a real label is assigned, update the primary key; all foreign keys use `ON UPDATE CASCADE`.
+
+Imported bottle rows retain:
+
+- source transaction type and current-year `transid`;
+- quantity and original unit;
+- normalized quantity/category;
+- supplier, batch, item count, expiry, free text, and import country;
+- the annual inventory registration;
+- its current sub-location;
+- its required `location_type`;
+- current status and discard date.
+
+### 2.4 Locations, sub-locations and users
+
+`locations` and `sub_locations` are separate:
+
+1. `locations` is the physical room or logical parent destination. Physical source rooms store `Room`, `Roomid`, `RoomBarcodeId`, `RoomDB`, and the site/building/floor hierarchy. Personal-room source IDs are retained on their `USER` sub-location instead.
+2. `sub_locations` is a scannable destination inside a location. It covers:
+   - a `STORAGE` record from `Storage`, `Storageid`, and `StorageBarcodeId`;
+   - a synthetic `ROOM` record for a bottle placed directly in a room without a storage path;
+   - a `USER` record linked one-to-one to `users.user_code`, sourced either from a personal room barcode or a confirmed user-code `StorageBarcodeId`.
+
+Every bottle references one current `sub_location_id`; the parent `locations` row is reached through that FK. This gives room moves, storage moves and checkout to a user the same core operation: change `sub_location_id`.
+
+Personal CSV room destinations are materialized as `USER` sub-locations under the logical `Users CIMS` location. `Temporary users|...` storage destinations are materialized as `USER` sub-locations under their real physical room, with both `source_storage_id` and the user-code barcode retained. Other physical `Storage` destinations are `STORAGE` sub-locations. A missing storage barcode is allowed; `source_storage_id` remains the stable import key.
+
+### 2.5 `location_type`
+
+`bottles.location_type` records the storage restriction/category of the bottle. Initial controlled values are:
+
+- `FRIDGE`
+- `FREEZER`
+- `ORGANIC`
+- `ACID`
+- `INORGANIC`
+- `B_CLASS`
+
+`location_types` is a lookup table, so values can be added by data migration rather than changing an enum. The CSV does not contain an explicit classification column. Initial values must come from a reviewed room/sub-location mapping (for example, a confirmed `a5250-Fridge -> FRIDGE` mapping); leave `location_type` NULL and report the row when no authoritative mapping exists. Do not infer a strict safety restriction silently from a free-text label.
+
+`location_type` is a bottle property, not a replacement for its current room/sub-location and not the same field as `sub_locations.kind`.
+
+### 2.6 Status and audit
+
+`bottles.status` is the current operational state: `AVAILABLE`, `CHECKED_OUT`, `DISCARDED`, or `MISSING`.
+
+- A bottle at a `USER` sub-location is `CHECKED_OUT`; storage or room sub-locations produce `AVAILABLE`.
+- Checkout is a move to a user sub-location. Check-in is a move to a room/storage sub-location.
+- `Discarded` is imported as `DISCARDED` with its source date. A normal UI discard action requires a reason and never deletes the bottle.
+- `Kasserad` is applied at `inventory_registrations` level as the whole registration's closure date. If it also implies all linked bottles are discarded, the importer creates corresponding bottle/audit state during a reviewed migration step.
+- `DISCARDED` and `MISSING` bottles keep their last sub-location.
+- Registration, moves, checkout, check-in, discard, restore, barcode replacement, comment and quantity changes append `bottle_events` in the same transaction.
+- The normal application never physically deletes compounds, bottles, users, locations, sub-locations or events; inactive records remain auditable.
 
 ## 3. Proposed MySQL tables
 
 | Table | Purpose |
 |---|---|
-| `compound` | One row per KLARA catalogue entry, keyed by carried-over `cims_id`; name, CAS, EC number, molecular weight, max stored quantity. |
-| `compound_structures` | Original imported SMILES plus parsed/canonical SMILES, InChI/InChIKey, fingerprint and parse status, one row per compound. |
-| `bottles` | One row per physical bottle, keyed by `bottle_id` (the barcode); quantity/unit, shelf label, comment, expiry raw/date, location, department, status, placeholder flag. |
-| `locations` | Normalized storage places; `kind='ROOM'` (room label) or `kind='USER'` (user code, linked to `users`). |
-| `departments` | Normalized `Avdelning` values (single value in the current export). |
-| `users` | CIMS users keyed by the user code from `CIMS_users.txt` (`r1699`), plus display name. |
-| `bottle_events` | Append-only audit history: registration, checkout, check-in, discard, restore, move, quantity adjustment, comment. |
-| `import_batches` | One record per imported workbook: file hash, status, row counts, summary JSON. |
-| `import_staging_rows` | Raw row JSON plus validation result and links to the created compound and bottle. |
+| `compound` | One KLARA product/catalogue row keyed by carried-over `cims_id`. |
+| `compound_structures` | Original and canonical structure representations and RDKit parse state. |
+| `departments` | Source `Organisation`, `Orgid`, and `Verksamhet` hierarchy. |
+| `users` | CIMS user identity keyed by the `r...` code. |
+| `suppliers` | Normalized source supplier IDs and names. |
+| `locations` | Room/parent destination plus source site/building/floor metadata. |
+| `sub_locations` | Unified storage, room-default, and user destinations. |
+| `location_types` | Controlled bottle storage-restriction codes. |
+| `inventory_registrations` | Annual `Inventoryid` registration and max-storage policy. |
+| `bottles` | One physical container; barcode, current sub-location, status, quantity and operational metadata. |
+| `bottle_events` | Append-only lifecycle audit. |
+| `import_batches` | File hash, source format, row counts, status, and summary. |
+| `import_staging_rows` | Raw row JSON, classification, validation messages and links to materialized records. |
 
-### Column mapping (Excel → CIMS)
+## 4. Source-column mapping
 
-| Excel column | CIMS target | Notes |
+| CSV column(s) | CIMS target | Rule |
 |---|---|---|
-| `Produkt` | `compound.name` | |
-| `KLARA id` | `compound.cims_id` | primary key, value carried over |
-| `CAS` | `compound.cas_number` | `n.a.`/`N.A.`/`n/a`/`N/A` → NULL + warning; `90914-08-02` → warning |
-| `EG-nummer` | `compound.ec_number` | |
-| `Molekylvikt` | `compound.molecular_weight` | |
-| `Smiles` | `compound_structures.source_smiles` | preserved verbatim |
-| `Streckkod` | `bottles.bottle_id` | primary key; missing → `TMP-#####` placeholder |
-| `Typ` | `bottles.source_record_type` | `Inventering`/`Inköp` → bottle; `Max lagrad mängd` → compound note; empty → compound only |
-| `Mängd` / `Enhet` | `bottles.quantity_value` / `quantity_unit` | |
-| `Lagring` | `bottles.shelf_label` | |
-| `Rum` | `locations` | room label, or person name → user code via `CIMS_users.txt` → USER location |
-| `Byggnad` / `Våning` | staging `raw_row` only | nearly constant; literal `Byggnad` = artifact → NULL |
-| `Avdelning` | `departments` | |
-| `Kommentar` | `bottles.comment_text` | |
-| `Bäst före` | `bottles.expiry_raw` | only value seen: `0` → `expiry_date` stays NULL (assumption) |
-| `Beställare`, `Batch`, `Artikel`, `Kvalitet`, `Koncentration` | staging `raw_row` only | empty or near-empty in the current export |
+| `Year`, `Inventoryid` | `inventory_registrations.source_year`, `source_inventory_id` | annual registration key |
+| `Verksamhet`, `Organisation`, `Orgid` | `departments` | normalize once; retain source organization ID |
+| `mapp`, `fast`, `building`, `floor` | `locations` | hierarchy metadata |
+| `Room`, `Roomid`, `RoomDB`, `RoomBarcodeId` | `locations` or a `USER` sub-location | personal destinations are users; `On top of locker chem store` remains a room |
+| `Storage`, `Storageid`, `StorageBarcodeId` | `sub_locations` | terminal path; becomes `USER` when the barcode is a confirmed user code, otherwise `STORAGE` |
+| `Kommentar` | `inventory_registrations.comment_text` | product/registration-level comment |
+| `Klaraid` | `compound.cims_id` | primary compound match key |
+| `prefix`, `prodnam` | `compound.name_prefix`, `compound.name` | preserve components verbatim in staging and normalized Unicode in CIMS |
+| `Egetnamn` | `inventory_registrations.local_name` | registration-local display name |
+| `cas` | `compound.cas_number` | trim the CSV protection apostrophe before normalization; retain raw value in staging |
+| `Reach`, `indexnr`, `Internnummer` | `compound` | regulatory/local reference metadata |
+| `kasserad` | `inventory_registrations.discarded_at` | date applies to the whole product registration |
+| `transtyp` | bottle creation/classification | `Inventering`/`Inköp` create bottles; the other three types do not |
+| `transid` | `bottles.source_transaction_id` | source/current-year metadata, not permanent bottle identity |
+| `Barcode` | `bottles.bottle_id` | stable bottle key; missing -> `TMP-{transid}` |
+| `amount`, `unit` | `bottles.quantity_value`, `quantity_unit` | decimal/text; NULL remains NULL |
+| `normalisedamount`, `normalicedunit` | `bottles.normalized_quantity_*` | preserve the source category even though the PDF describes this as liter/kg normalization |
+| `antal` | `bottles.item_count` | used for gas/aerosol registrations |
+| `Supplierid`, `Supplier` | `suppliers` -> `bottles.supplier_id` | normalize; ID `0`/missing supplier needs a warning or explicit unknown supplier |
+| `batch` | `bottles.batch_number` | preserve user-entered reference |
+| `bastfore` | `bottles.expiry_raw`/`expiry_date` | `0` -> raw value retained and parsed date stays NULL until confirmed |
+| `Fritext` | `bottles.free_text` | transaction-level text |
+| `Discarded` | `bottles.discarded_at` and status | import as `DISCARDED`; never delete |
+| `Importland` | `bottles.import_country` | preserve raw country |
 
-### Bottle status and audit rules
+Every CSV column is also preserved in `import_staging_rows.raw_row`, so a future field can be migrated without another historical export.
 
-- `bottles.status` is the current state: `AVAILABLE` (location is a ROOM), `CHECKED_OUT` (location is a USER), `DISCARDED`, or `MISSING`. The service layer keeps status consistent with the location kind; `DISCARDED`/`MISSING` bottles keep their last location for history.
-- **Checkout** = move the bottle to a user's location and set `CHECKED_OUT`; **check-in** = move it to a room location and set `AVAILABLE`. Both write a `bottle_events` row in the same transaction and lock the bottle row first (`SELECT ... FOR UPDATE`).
-- Discard sets `DISCARDED` with a mandatory reason; it never deletes the bottle or its event history. Restore moves it back to `AVAILABLE` (or `CHECKED_OUT`) with an event.
-- The service prevents checkout of `DISCARDED`/`MISSING` bottles. Bottles with placeholder ids have no scannable barcode; they can still be found by name search and checked out.
-- Do not expose physical DELETE for compounds, bottles, users, locations or event history in the normal UI. Use `is_active` flags where needed.
+## 5. Import pipeline
 
-### Structure search
+### Phase 0 - resolve the remaining source contract
 
-MySQL stores the structure data but is not a chemistry-aware substructure engine. Use RDKit (or another selected cheminformatics library) in the Flask service to parse and standardize SMILES, calculate InChIKey and generate fingerprints. For ~14,400 compounds, a first implementation can use fingerprints to shortlist candidates and then run exact substructure/similarity checks in Python. Keep this behind a structure-search service so the engine can change later.
+Before the first production import:
 
-Preserve `Smiles` from KLARA as `source_smiles`. A failed parse must not reject the import; record the parse status/error and let the record be managed without structure search until corrected.
+1. Confirm that `bastfore='0'` means "not specified/no expiry date".
+2. Confirm whether a non-NULL `kasserad` on a registration should force all linked transactions to `DISCARDED`; it currently appears without `Discarded` on 52 rows, predominantly placement-only rows.
+3. Confirm the user additions/aliases for `r1706 Klingegård, Fredrik`, `r7135 Ranty, Emma`, and `r1719 Scobie/Scobie, Martin`, plus merging the five `Temporary users|...` storage codes into their matching user sub-locations.
+4. Confirm how the seven storage IDs without `StorageBarcodeId` should be labelled in the scanner UI. Use `Storageid` until then.
+5. Approve the initial room -> `location_type` mapping. A missing/unapproved mapping remains NULL and warning-visible.
+6. Confirm that the CSV is the inventory authority and the workbook is chemistry supplementation only.
 
-## 4. Implementation phases
+### Phase 1 - database and FastAPI foundation
 
-### Phase 0 – confirm the export contract (mostly done)
+1. Create `CIMS` with InnoDB and `utf8mb4` (`CIMS_schema.sql`).
+2. Add SQLAlchemy 2 models and Alembic migrations matching the DDL.
+3. Seed the six initial `location_types`.
+4. Load/merge users, departments, suppliers, locations and sub-locations.
+5. Implement transactional service methods; keep FastAPI route handlers thin.
+6. Add Pydantic request/response validation, environment-based configuration, structured logging, authentication and authorization.
+7. Run compound/bottle mutations under row locks (`SELECT ... FOR UPDATE`) and write the event row in the same transaction.
 
-Completed by the 2026-11-30 profiling above. Remaining confirmations:
+**Deliverable:** migrated database, authenticated FastAPI health and basic resource endpoints.
 
-1. **Duplicate barcodes** — the owner is checking the 7 pairs (Excel rows 387/388, 433/434, 435/436, 988/989, 2165/2166, 3336/3337, 22064/22065; list produced by `import/dup_barcodes.py`). Expected outcome: old-system double entries, import one bottle per barcode.
-2. **Unmapped persons** — assign a user code for `Klingegård, Fredrik` (25 rows) or decide the bottles go to an unknown location; add `Ranty, Emma` (1 row) to the user file or leave it unmapped.
-3. **`Bäst före = 0`** — confirm it means "no expiry specified" (safe assumption: it is the only value present).
-4. **CIMS_ID** — confirm the interpretation that `cims_id` is seeded with the old `KLARA id` value and new compounds are auto-numbered above it.
+### Phase 2 - CSV importer and workbook supplement
 
-**Deliverable:** the four confirmations above, then the importer is unblocked.
+1. Build a command-line importer and authenticated admin import API.
+2. Decode the CSV as the detected/confirmed single-byte encoding; require the 41 expected headers and semicolon delimiter.
+3. Compute SHA-256 and reject an exact duplicate file without explicit reprocessing.
+4. Stage every row as Unicode JSON before creating/updating domain tables.
+5. Validate and classify rows:
+   - `Inventering`/`Inköp`: one bottle (placeholder if `Barcode` is blank);
+   - `Max lagrad mängd`: update the annual registration max;
+   - `rumsplacering`: seed/update a registration at a room, without a bottle;
+   - `Skåpsplacering`: seed/update the storage destination/placement metadata, without a bottle.
+6. Upsert in dependency order: department/user/supplier -> location/sub-location -> compound -> annual registration -> bottle -> event/staging links. If `StorageBarcodeId` matches a confirmed user code, create one `USER` sub-location and retain the storage source ID; do not also create a `STORAGE` row for it.
+7. Match compounds by `Klaraid`; do not merge by name/CAS.
+8. Match physical bottles by `Barcode`. Do not match new bottle identity by annual `Inventoryid` or `transid`.
+9. Assign the 86 deterministic placeholder IDs from `transid`; error if a bottle row has neither barcode nor `transid`.
+10. Materialize imported `Discarded` dates as `DISCARDED`; create an `IMPORTED` audit event that records source placement and status.
+11. Run a separate read-only workbook supplement job for structure/molecular-weight/EG data by `Klaraid`.
+12. Provide a dry run and final report with row classifications, placeholder IDs, source mismatches, new/updated bottles, user aliases, unmapped `location_type` rows, discard counts, and errors.
 
-### Phase 1 – database and backend foundation
+No domain table is partially committed on a failed row batch. A warning may be committed only when the warning is explicitly represented in the import report/staging state; errors are not converted to success-shaped outcomes.
 
-1. Create the `CIMS` MySQL database using InnoDB and `utf8mb4` (`CIMS_schema.sql`).
-2. Add SQLAlchemy models and Alembic/Flask-Migrate migrations for the schema.
-3. Seed `users` from `CIMS_users.txt` (the 24 well-formed `code Name` lines) and `departments`/`locations` as the import progresses.
-4. Implement a service layer for compound, bottle, user and location operations; keep route handlers thin.
-5. Add request validation, structured logging, configuration via environment variables, and database transactions.
-6. Add authentication/authorization. At minimum distinguish normal users from inventory administrators who can register, discard, restore and adjust quantities.
+**Deliverable:** repeatable, audited CSV import plus an optional Excel chemistry supplement.
 
-**Deliverable:** Flask health endpoint, database migrations, and basic authenticated API.
+### Phase 3 - basic inventory UI
 
-### Phase 2 – KLARA importer
+1. React/TypeScript shell and login.
+2. Compound search/list with CIMS ID, name, CAS, structure thumbnail, and bottle counts.
+3. Compound detail with every bottle's barcode, quantity/unit, current room/sub-location or user, status, expiry, supplier and comments.
+4. "List all bottles" view with filters for compound, location, sub-location, user, status, location type, department, supplier, unit and expiry.
+5. Bottle detail with source registration and event history.
+6. Visible data-quality states for missing barcode, missing structure, no storage barcode, unclassified location type and unresolved user aliases.
 
-1. Command-line import tool using a read-only Excel reader.
-2. Load each row into `import_staging_rows` as raw JSON before transforming it.
-3. Dry-run that reports counts and issues without touching production records.
-4. Group compound records by `KLARA id` (→ `cims_id`); validate consistency within each group (currently 0 conflicts).
-5. Create one bottle per barcoded row with `bottle_id = Streckkod`; for the 7 duplicated barcodes keep the more complete row and mark the other staging row `SKIPPED` (pending confirmation).
-6. Give the 86 label-less `Inventering` rows `TMP-#####` ids with `is_placeholder_id = 1`.
-7. `Max lagrad mängd` rows → `compound.max_stored_quantity_*`; no-`Typ` rows → compound only.
-8. Resolve `Rum` to a location: room label as-is, person name via display-name match in `CIMS_users.txt` → USER location with the code as label; unmapped names → `location_id NULL` + warning.
-9. `Bäst före` → `expiry_raw` only; `expiry_date` stays NULL until the convention is confirmed. `CAS` placeholders (`n.a.` etc.) → NULL + warning.
-10. Re-import safety: identify the same workbook by SHA-256; `bottle_id` (now unique) and `cims_id` are stable match keys. A `KLARA id` reappearing in a later export under a value already taken by a *different* compound must be flagged, not merged.
-11. Commit only after validation, with a summary: compounds, bottles, placeholder ids, skipped duplicates, warnings/errors.
+### Phase 4 - inventory operations
 
-**Deliverable:** repeatable dry-run and import, with an auditable import report.
+1. Register a compound and one or more bottles.
+2. Add a bottle to an existing compound/annual registration.
+3. Move a bottle by selecting a `sub_locations` destination.
+4. Expose checkout and check-in as validated move operations to a `USER` or room/storage sub-location.
+5. Replace a placeholder bottle ID with a real barcode and cascade the PK update.
+6. Discard/restore while retaining the record and history.
+7. Adjust quantity with a mandatory reason and event.
+8. Enforce the reviewed `location_type` compatibility rule at move/check-in time.
 
-### Phase 3 – basic inventory UI
+### Phase 5 - structure editor and search
 
-1. React + TypeScript application shell and login.
-2. Compound search/list view with name, CAS, CIMS ID, structure thumbnail and bottle counts.
-3. Compound detail page showing every bottle: `bottle_id`, quantity/unit, location (room or user), shelf label, status, expiry, comments.
-4. "List all bottles" view with filters for location (room/user), department, status, quantity unit and expiry.
-5. Bottle detail page with event history.
+1. Add a structure editor to create/edit workflows.
+2. Parse and standardize with RDKit in the FastAPI service.
+3. Store the exact source SMILES separately from canonical SMILES, InChIKey and fingerprints.
+4. Import failure of one structure must not fail the inventory record; record `INVALID`/`UNSUPPORTED` with the error.
+5. Implement exact, fingerprint-shortlisted substructure, and similarity search.
+6. Generate structure thumbnails.
 
-**Deliverable:** users can find a compound and identify the physical bottle they need.
+MySQL stores structure data but is not the chemical search engine.
 
-### Phase 4 – inventory operations
+### Phase 6 - hardening and rollout
 
-1. Register a new compound and one or more bottles (new compounds get an auto-generated `cims_id`; new bottles get their `bottle_id` from a scanned/entered barcode, or a placeholder when label-less).
-2. Add a bottle to an existing compound.
-3. Check out a specific bottle to a registered user (move to the user's location).
-4. Check a bottle back in to a location (move to a room location).
-5. Move a bottle between storage locations.
-6. Assign a real barcode to a placeholder bottle (PK update, cascades to events).
-7. Discard a bottle with a mandatory reason; preserve its record and history.
-8. Quantity adjustment with reason and event record if partial consumption is to be tracked.
+1. Add importer tests for encoding, all five transaction types, blank barcodes, stable annual re-import, discarded dates, placement-only records, missing storage barcode and user aliases.
+2. Add lifecycle tests for checkout concurrency, barcode replacement, move/location-type validation, quantity changes and discard retention.
+3. Import the 22,954-row CSV and chemistry supplement into a staging database.
+4. Reconcile CSV/workbook-only barcode and KLARA-ID differences; expected source differences must be reviewed, not silently merged.
+5. Test backups and restoration, monitoring and operational logs.
+6. Run user acceptance testing before general availability.
 
-**Deliverable:** complete bottle lifecycle with audit history and transactional consistency.
+## 6. Suggested FastAPI surface
 
-### Phase 5 – chemical structure editor and structure search
+- `GET /api/compounds` and `GET /api/compounds/{cims_id}`.
+- `GET /api/compounds/{cims_id}/bottles`.
+- `POST /api/compounds` and `POST /api/compounds/{cims_id}/bottles`.
+- `GET /api/bottles` and `GET /api/bottles/{bottle_id}`.
+- `POST /api/bottles/{bottle_id}/checkout`, `/checkin`, `/move`, `/discard`, `/restore`, and `/barcode`.
+- `GET /api/bottles/{bottle_id}/events`.
+- `GET /api/locations` and `GET /api/sub-locations`.
+- `GET /api/users` (inventory administrators only).
+- `POST /api/search/structure`.
+- `POST /api/imports/inventory/validate` and `/api/imports/inventory/commit`.
+- `POST /api/imports/chemistry/validate` and `/api/imports/chemistry/commit`.
 
-1. Add a structure editor to compound create/edit screens.
-2. Validate structures server-side and store both the exact entered string and standardized representations.
-3. Implement exact identity lookup (InChIKey/canonical SMILES), substructure search and similarity search.
-4. Add structure thumbnails generated from the stored structure.
-5. Make invalid/missing structures visible as data-quality states rather than blocking non-chemical inventory records.
+All list routes are paged, all mutation routes are authenticated, and mutating inventory/import operations require an administrator role.
 
-**Deliverable:** structure-based discovery and structure entry.
+## 7. Decisions that remain explicit
 
-### Phase 6 – hardening and rollout
+1. Confirm `bastfore=0` as no expiry.
+2. Decide how product-level `kasserad` maps to linked bottle status.
+3. Approve/add the missing CSV-derived users and the Scobie alias.
+4. Approve the room/sub-location -> `location_type` mapping.
+5. Confirm CSV inventory authority versus workbook chemistry supplementation.
+6. Decide whether authoritative identity comes only from `CIMS_users.txt`/manual review or a future directory service.
 
-1. Automated tests for importing, duplicate-barcode handling, placeholder-id replacement, status transitions, checkout concurrency and discard retention.
-2. Run the importer on the full export in a staging database and reconcile all warnings (expected: 7 skipped duplicate rows, 26 unmapped-person rows, ~6 CAS warnings, 86 placeholder bottles).
-3. Database backups, restore test, monitoring and operational logging.
-4. User acceptance testing with a small group before opening the application to everyone.
+## 8. Recommended first milestone
 
-**Deliverable:** production-ready CIMS with verified import and recovery process.
-
-## 5. Suggested API surface
-
-- `GET /api/compounds` – filter and page compound records.
-- `GET /api/compounds/{cims_id}` – compound detail plus bottle summary.
-- `GET /api/compounds/{cims_id}/bottles` – all physical bottles for a compound.
-- `POST /api/compounds` – create compound and initial structure.
-- `POST /api/compounds/{cims_id}/bottles` – register another bottle.
-- `GET /api/bottles` – list all bottles with filters (location, status, department, expiry, placeholder).
-- `GET /api/bottles/{bottle_id}` – bottle detail.
-- `POST /api/bottles/{bottle_id}/checkout` – check out to a user (user code).
-- `POST /api/bottles/{bottle_id}/checkin` – check in to a location (room or user).
-- `POST /api/bottles/{bottle_id}/discard` – discard with reason.
-- `POST /api/bottles/{bottle_id}/move` – change location.
-- `POST /api/bottles/{bottle_id}/barcode` – replace a placeholder id with a real barcode.
-- `GET /api/bottles/{bottle_id}/events` – audit history.
-- `GET /api/locations` – all locations (rooms + users) for pickers/filters.
-- `POST /api/search/structure` – exact, substructure or similarity search.
-- `POST /api/imports/klara/validate` and `POST /api/imports/klara/commit` – staged import workflow.
-
-Use pagination for list endpoints and return bottle-level status in compound summaries.
-
-## 6. Important decisions still to confirm
-
-1. The 7 duplicated barcodes: confirmed as old-system double entries (one bottle each), or are any of them two real bottles sharing a label? (Rows listed in Phase 0.)
-2. `Klingegård, Fredrik` (25 rows) and `Ranty, Emma` (1 row): which user code/location do their bottles go to?
-3. Does `Bäst före = 0` mean "no expiry date" / "not specified"? (Assumed yes — it is the only value in the export.)
-4. CIMS_ID: confirm that it is seeded with the old `KLARA id` value and new compounds are auto-numbered above it.
-5. Location model: the plan proceeds with a single `locations` table where users are locations (checkout = move to a user location). Say the word if a separate `checked_out_to_user` field is preferred instead.
-6. Does the organization have an authoritative user directory beyond `CIMS_users.txt`?
-
-## 7. Recommended first development milestone
-
-Do not start with the structure editor. Start with **Phase 0 confirmations plus the importer and the compound/bottle schema**. Once all 22,765 rows can be imported, reconciled and browsed reliably, the structure editor and checkout workflows can be added against a stable data model.
+Start with the location/sub-location model and the 22,954-row CSV importer, not the structure editor. The first acceptance criterion is that every CSV row is staged and classified, all 22,777 bottle rows materialize (22,691 barcodes plus 86 placeholders), all 222 source discard dates remain auditable, and the resulting live/discarded inventory can be browsed by compound and unified sub-location.
