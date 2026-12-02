@@ -1,6 +1,6 @@
 This is the design requirement for the new CBCS/DDD Compound Inventory Management System (CIMS)
 
-Backend should be a python flask server that connects to our local mysql database where we store the data of the local chemicals.
+Backend should be a python fast-api server that connects to our local mysql database where we store the data of the local chemicals.
 
 Backend features:
 - Use the mysql database schema CIMS
@@ -27,3 +27,22 @@ Noticable columns in the Excel sheet include:
 Given the structure of the Excel sheet what database structure should we create in mysql?
 
 
+
+## New import datafile 2026-12-02 ##
+CBCSINVENTORY_2026-10-28-123400_2026.csv - Data file for new import, ; separated CSV file
+explanation_Registreringsuppgifter.pdf - column explanations for the new import data file
+
+This file contains the same inventory data as KLARA_2026-11-24_1023.xlsx but it has more columns.
+
+We probably need a table for location and another table for sub_location.
+The column StorageBarcodeId is the barcode of the sub_location that the bottle is placed in.
+
+We should probably make users being a sub_locations, so it is the same action to move a bottle to a sub_location as it is to move it to a user.
+
+Also the bottle table needs to have a field location_type, this filed indicate location restrictions of bottles, like:
+Fridge
+Freezer
+Organic
+Acid
+Inorganic
+B-Class
