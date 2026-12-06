@@ -13,7 +13,6 @@ The frontend should be a React web interface with these features:
 - Register a new bottle, with Structure
 
 
-
 Tools:
 - We need the possibility to import data to the database, there is an Excel: import/KLARA_2026-11-24_1023.xlsx this is the current
 inventory in the old system.
@@ -23,13 +22,11 @@ Noticable columns in the Excel sheet include:
 - "Rum" this is the location of the bottle in the old system. A user can be a location, see the file import\CIMS_users.txt for a list of users. When we import the data into the new system the first column (r1699) should be used as location.
 
 
-
-Given the structure of the Excel sheet what database structure should we create in mysql?
-
+Given the structure of the Excel sheet and CSV file, create a database schema in MySQL that accommodates the data.
 
 
-## New import datafile 2026-12-02 ##
-CBCSINVENTORY_2026-10-28-123400_2026.csv - Data file for new import, ; separated CSV file
+## New import datafile 2026-12-03 ##
+CBCS-YEARINVENTORY_2026-12-03-123400_2026.csv - Data file for new import, ; separated CSV file
 explanation_Registreringsuppgifter.pdf - column explanations for the new import data file
 
 This file contains the same inventory data as KLARA_2026-11-24_1023.xlsx but it has more columns.
@@ -39,10 +36,19 @@ The column StorageBarcodeId is the barcode of the sub_location that the bottle i
 
 We should probably make users being a sub_locations, so it is the same action to move a bottle to a sub_location as it is to move it to a user.
 
-Also the bottle table needs to have a field location_type, this filed indicate location restrictions of bottles, like:
+
+
+Also the bottle table needs to have a field location_type,
+the new CSV input file has a column named: "Egenskap" but this is in Swedish, we need to map these values to the location_type field in English, like this:
+Organic compounds
+Inorganic substances/Salts
+Hydrides
 Fridge
 Freezer
-Organic
-Acid
-Inorganic
-B-Class
+Acids
+Precursors
+Catalysts
+Poisons
+Gases
+B-class
+Bases
