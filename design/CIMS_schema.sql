@@ -1,9 +1,9 @@
 -- CIMS schema for MySQL 8.0+
 --
 -- Primary migration source:
---   import/CBCSINVENTORY_2026-10-28-123400_2026.csv
---   22,954 rows, 41 semicolon-separated columns, profiled 2026-12-02.
--- The source is a single-byte/Windows-1252-style file and must be decoded
+--   import/CBCS-YEARINVENTORY_2026-12-03-123400_2026.csv
+--   23,054 rows, 48 semicolon-separated columns, profiled 2026-12-07.
+-- The source is a Windows-1252, LF-delimited file and must be decoded
 -- explicitly by the importer before values are stored as utf8mb4.
 --
 -- Supplemental chemistry source:
@@ -21,6 +21,8 @@
 --     are both rows in sub_locations, under a parent row in locations.
 --   * StorageBarcodeId is sub_locations.barcode. Storageid is the stable
 --     fallback when a storage barcode is missing.
+--   * Egenskap is mapped through location_types; bottles store the stable
+--     English code and the lookup exposes the English display name.
 --
 
 CREATE DATABASE IF NOT EXISTS CIMS
@@ -125,7 +127,7 @@ CREATE TABLE sub_locations (
       ON UPDATE CASCADE ON DELETE RESTRICT,
     CONSTRAINT fk_sub_locations_user
       FOREIGN KEY (user_code) REFERENCES users(user_code)
-      ON UPDATE CASCADE ON DELETE RESTRICT,
+      ON UPDATE RESTRICT ON DELETE RESTRICT,
     CONSTRAINT chk_sub_locations_kind
       CHECK (
         (kind = 'USER' AND user_code IS NOT NULL
@@ -146,22 +148,31 @@ CREATE TABLE sub_locations (
       )
 ) ENGINE=InnoDB;
 
--- Controlled bottle storage restrictions. Keep these data-driven so future
--- site classifications do not require an ENUM schema migration.
+-- Controlled bottle classifications. source_label_sv provides the direct
+-- mapping from the current CSV's Egenskap value.
 CREATE TABLE location_types (
-    code VARCHAR(32) NOT NULL,
+    code VARCHAR(48) NOT NULL,
     display_name VARCHAR(80) NOT NULL,
+    source_label_sv VARCHAR(128) NULL,
     is_active TINYINT(1) NOT NULL DEFAULT 1,
-    PRIMARY KEY (code)
+    PRIMARY KEY (code),
+    UNIQUE KEY uq_location_types_source_label_sv (source_label_sv)
 ) ENGINE=InnoDB;
 
-INSERT INTO location_types (code, display_name) VALUES
-  ('FRIDGE', 'Fridge'),
-  ('FREEZER', 'Freezer'),
-  ('ORGANIC', 'Organic'),
-  ('ACID', 'Acid'),
-  ('INORGANIC', 'Inorganic'),
-  ('B_CLASS', 'B-Class');
+INSERT INTO location_types (code, display_name, source_label_sv) VALUES
+  ('ORGANIC_COMPOUNDS', 'Organic compounds', 'Organiska ämnen'),
+  ('INORGANIC_SUBSTANCES_SALTS', 'Inorganic substances/Salts',
+   'Oorganiska ämnen/Salter'),
+  ('HYDRIDES', 'Hydrides', 'Hydrider'),
+  ('FRIDGE', 'Fridge', 'Kyl'),
+  ('FREEZER', 'Freezer', 'Frys -40'),
+  ('ACIDS', 'Acids', 'Syror'),
+  ('PRECURSORS', 'Precursors', 'Prekursorer'),
+  ('CATALYSTS', 'Catalysts', 'Katalysatorer'),
+  ('POISONS', 'Poisons', 'Gifter'),
+  ('GASES', 'Gases', 'Gaser'),
+  ('B_CLASS', 'B-class', 'A/B-kemikalier'),
+  ('BASES', 'Bases', 'Baser');
 
 -- One row per KLARA catalogue product. cims_id is explicitly seeded with
 -- Klaraid during import; new products continue AUTO_INCREMENT above the
@@ -296,13 +307,19 @@ CREATE TABLE bottles (
     source_transaction_id BIGINT UNSIGNED NULL,
     source_record_type VARCHAR(80) NULL,
     sub_location_id BIGINT UNSIGNED NOT NULL,
-    location_type VARCHAR(32) NULL,
+    location_type VARCHAR(48) NULL,
     quantity_value DECIMAL(18,6) NULL,
     quantity_unit VARCHAR(20) NULL,
     normalized_quantity_value DECIMAL(24,9) NULL,
     normalized_quantity_unit VARCHAR(20) NULL,
     item_count INT UNSIGNED NULL,
     supplier_id BIGINT UNSIGNED NULL,
+    purchaser_reference VARCHAR(255) NULL,
+    article_number VARCHAR(255) NULL,
+    concentration VARCHAR(255) NULL,
+    package_size VARCHAR(128) NULL,
+    package_unit VARCHAR(32) NULL,
+    quality VARCHAR(255) NULL,
     batch_number VARCHAR(255) NULL,
     expiry_raw VARCHAR(80) NULL,
     expiry_date DATE NULL,
@@ -325,6 +342,7 @@ CREATE TABLE bottles (
     KEY ix_bottles_sub_location_status (sub_location_id, status),
     KEY ix_bottles_location_type (location_type),
     KEY ix_bottles_supplier (supplier_id),
+    KEY ix_bottles_article_number (article_number),
     KEY ix_bottles_status (status),
     KEY ix_bottles_expiry_date (expiry_date),
     KEY ix_bottles_import_row (import_batch_id, import_row_number),
@@ -373,13 +391,15 @@ CREATE TABLE bottle_events (
     event_type ENUM(
       'IMPORTED', 'REGISTERED', 'CHECKED_OUT', 'CHECKED_IN', 'DISCARDED',
       'RESTORED', 'MOVED', 'QUANTITY_ADJUSTED', 'COMMENTED',
-      'BARCODE_REPLACED'
+      'BARCODE_REPLACED', 'LOCATION_TYPE_CHANGED'
     ) NOT NULL,
     actor_user_code VARCHAR(32) NULL,
     from_sub_location_id BIGINT UNSIGNED NULL,
     to_sub_location_id BIGINT UNSIGNED NULL,
     previous_status ENUM('AVAILABLE', 'CHECKED_OUT', 'DISCARDED', 'MISSING') NULL,
     new_status ENUM('AVAILABLE', 'CHECKED_OUT', 'DISCARDED', 'MISSING') NULL,
+    previous_location_type VARCHAR(48) NULL,
+    new_location_type VARCHAR(48) NULL,
     quantity_delta DECIMAL(18,6) NULL,
     note TEXT NULL,
     occurred_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -397,6 +417,12 @@ CREATE TABLE bottle_events (
       ON UPDATE CASCADE ON DELETE RESTRICT,
     CONSTRAINT fk_bottle_events_to_sub_location
       FOREIGN KEY (to_sub_location_id) REFERENCES sub_locations(id)
+      ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT fk_bottle_events_previous_location_type
+      FOREIGN KEY (previous_location_type) REFERENCES location_types(code)
+      ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT fk_bottle_events_new_location_type
+      FOREIGN KEY (new_location_type) REFERENCES location_types(code)
       ON UPDATE CASCADE ON DELETE RESTRICT
 ) ENGINE=InnoDB;
 
@@ -448,9 +474,9 @@ CREATE TABLE import_staging_rows (
 ) ENGINE=InnoDB;
 
 -- Import rules that must be implemented in code (not inferred from DDL):
--- 1) Read the CSV as the confirmed single-byte encoding with delimiter ';'
---    and the 41 expected headers. Store decoded Unicode in raw_row JSON.
--- 2) Bottle rows are 20,027 Inventering plus 2,750 Inköp rows. The 86
+-- 1) Read the CSV as Windows-1252 with delimiter ';', LF line endings and
+--    exactly the 48 expected headers. Store decoded Unicode in raw_row JSON.
+-- 2) Bottle rows are 19,837 Inventering plus 3,040 Inköp rows. The 86
 --    Inventering rows without Barcode receive TMP-{transid} IDs and
 --    is_placeholder_id=1. A row without both Barcode and transid is an error.
 -- 3) Barcode is the durable match key for re-imports. Inventoryid and transid
@@ -461,10 +487,10 @@ CREATE TABLE import_staging_rows (
 -- 5) A source physical room becomes a locations row plus one ROOM
 --    sub-location for direct-room bottles. A Storage row becomes a STORAGE
 --    sub-location keyed by Storageid. StorageBarcodeId is its barcode and
---    may be NULL (7 source storage IDs in this snapshot have no barcode).
+--    may be NULL (8 source storage IDs on 37 rows have no barcode).
 -- 6) Personal room destinations become USER sub-locations beneath the
 --    logical "Users CIMS" location. A Storage row whose StorageBarcodeId is
---    a confirmed user code (five Temporary users|... paths in this file) is
+--    a confirmed user code (nine Temporary users|... paths on 73 rows) is
 --    also one USER sub-location; retain its Storageid and do not create a
 --    duplicate STORAGE row. Report display-name aliases/new users. Do not
 --    classify all r... barcodes as users; On top of locker chem store is a
@@ -475,8 +501,10 @@ CREATE TABLE import_staging_rows (
 --    it for compound.cas_number but retain the raw source value in JSON.
 -- 9) bastfore='0' is kept in expiry_raw and leaves expiry_date NULL until
 --    the source convention is confirmed.
--- 10) location_type is not present as an explicit source column. Populate it
---     only through a reviewed mapping; unmapped bottles remain NULL plus a
---     warning.
--- 11) Use the XLSX only to supplement matching Klaraid values with SMILES,
+-- 10) Map Egenskap exactly through location_types.source_label_sv. Never
+--     infer the type from Room or Storage. The 730 bottle rows with a blank
+--     Egenskap remain NULL and produce a validation warning.
+-- 11) Preserve Beställare, artnr, conc, pack_size, pack_unit and quality in
+--     their bottle columns even where they are blank in this snapshot.
+-- 12) Use the XLSX only to supplement matching Klaraid values with SMILES,
 --     molecular weight and EG number. Do not recreate XLSX-only bottles.
