@@ -91,7 +91,7 @@ Imported bottle rows retain:
 1. `locations` is the physical room or logical parent destination. Physical source rooms store `Room`, `Roomid`, `RoomBarcodeId`, `RoomDB`, and the site/building/floor hierarchy. Personal-room source IDs are retained on their `USER` sub-location instead.
 2. `sub_locations` is a scannable destination inside a location. It covers:
    - a `STORAGE` record from `Storage`, `Storageid`, and `StorageBarcodeId`;
-   - a synthetic `ROOM` record for a bottle placed directly in a room without a storage path;
+   - a synthetic `ROOM` record keyed by the source `Roomid` for a bottle placed directly in a room without a storage path;
    - a `USER` record linked one-to-one to `users.user_code`, sourced either from a personal room barcode or a confirmed user-code `StorageBarcodeId`.
 
 Every bottle references one current `sub_location_id`; the parent `locations` row is reached through that FK. This gives room moves, storage moves and checkout to a user the same core operation: change `sub_location_id`.

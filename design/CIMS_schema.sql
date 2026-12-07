@@ -101,7 +101,8 @@ CREATE TABLE locations (
 
 -- A bottle always targets exactly one sub-location. Kinds are:
 --   STORAGE: Storage/Storageid/StorageBarcodeId from the CSV.
---   ROOM:    synthetic direct-room target when Storage is blank.
+--   ROOM:    synthetic direct-room target when Storage is blank; retains the
+--            physical source room ID for deterministic annual re-imports.
 --   USER:    user checkout target; barcode is the user code. A USER may retain
 --            either the source room ID or source storage ID used to create it.
 CREATE TABLE sub_locations (
@@ -139,7 +140,7 @@ CREATE TABLE sub_locations (
         OR
         (kind = 'ROOM' AND user_code IS NULL
           AND source_storage_id IS NULL
-          AND source_room_id IS NULL)
+          AND source_room_id IS NOT NULL)
       ),
     CONSTRAINT chk_sub_locations_user_barcode
       CHECK (
