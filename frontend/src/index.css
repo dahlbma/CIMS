@@ -905,6 +905,115 @@ select:focus {
   gap: 20px;
 }
 
+.structure-editor-page {
+  gap: 18px;
+}
+
+.editor-load-card {
+  overflow: hidden;
+}
+
+.editor-load-form {
+  display: grid;
+  grid-template-columns: minmax(220px, 0.6fr) auto minmax(280px, 1fr);
+  align-items: end;
+  gap: 12px;
+  padding: 18px 20px;
+}
+
+.editor-compound-context {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  align-self: center;
+  padding-left: 10px;
+  color: var(--teal);
+}
+
+.editor-compound-context div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.editor-compound-context strong,
+.editor-compound-context span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor-compound-context strong {
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.editor-compound-context span {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.editor-load-form > .inline-warning {
+  grid-column: 1 / -1;
+  margin: 3px 0 0;
+}
+
+.editor-card {
+  overflow: hidden;
+  min-height: 690px;
+  padding: 0;
+}
+
+.ketcher-host {
+  position: relative;
+  width: 100%;
+  height: 690px;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.ketcher-host > div {
+  height: 100%;
+}
+
+.editor-loading {
+  display: grid;
+  min-height: 690px;
+  place-items: center;
+}
+
+.editor-export-grid {
+  display: grid;
+  grid-template-columns: minmax(300px, 0.8fr) minmax(420px, 1.2fr);
+  gap: 18px;
+}
+
+.editor-output-card {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.editor-output {
+  display: block;
+  min-height: 112px;
+  margin: 0;
+  padding: 18px 20px;
+  overflow: auto;
+  color: #26414a;
+  background: #fbfcfc;
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.editor-output--molfile {
+  max-height: 250px;
+  min-height: 180px;
+  white-space: pre;
+}
+
 .structure-card {
   overflow: hidden;
 }

@@ -320,10 +320,16 @@ The chemistry-only portion is implemented ahead of this phase:
   fingerprint, molecular weight and EG/EC number are stored.
 - The UI displays source/canonical SMILES and authenticated SVG structure
   images in compound list/detail views.
-- Structure search, editing and similarity/substructure features remain
-  intentionally unimplemented.
+- A lazy-loaded Ketcher 3.21 editor is available from the desktop navigation
+  and compound detail pages. It opens canonical (or fallback source) SMILES
+  in standalone mode and exports current SMILES and Molfile text without
+  requiring an Indigo server.
+- Structure search, CIMS structure persistence workflows and
+  similarity/substructure features remain intentionally unimplemented.
 
-1. Add a structure editor to create/edit workflows.
+1. Add a structure editor to create/edit workflows. Implemented as a
+   standalone desktop drawing/editing page; saving editor output into a
+   compound workflow remains separate future work.
 2. Parse and standardize with RDKit in the FastAPI service.
 3. Store the exact source SMILES separately from canonical SMILES, InChIKey and fingerprints.
 4. Import failure of one structure must not fail the inventory record; record `INVALID`/`UNSUPPORTED` with the error.

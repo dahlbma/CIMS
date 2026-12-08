@@ -1,4 +1,4 @@
-import { ArrowLeft, Boxes, Dna, ExternalLink } from 'lucide-react'
+import { ArrowLeft, Atom, Boxes, Dna, ExternalLink } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api } from '../api/client'
@@ -43,7 +43,16 @@ export function CompoundDetailPage() {
             : 'No CAS number recorded'
         }
         actions={
-          <StructureBadge status={compound.data.structure_status} />
+          <>
+            <StructureBadge status={compound.data.structure_status} />
+            <Link
+              className="button button--secondary"
+              to={`/structure-editor?cimsId=${compound.data.cims_id}`}
+            >
+              <Atom size={16} />
+              Open in editor
+            </Link>
+          </>
         }
       />
 

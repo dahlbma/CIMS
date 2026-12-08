@@ -74,6 +74,10 @@ describe('CompoundDetailPage structures', () => {
     expect(await screen.findByText('Source SMILES')).toBeInTheDocument()
     expect(screen.getByText('Canonical SMILES')).toBeInTheDocument()
     expect(screen.getAllByText('O=CCCCC=O')).toHaveLength(2)
+    expect(screen.getByRole('link', { name: 'Open in editor' })).toHaveAttribute(
+      'href',
+      '/structure-editor?cimsId=23',
+    )
     expect(
       await screen.findByAltText('Structure for CIMS 23'),
     ).toHaveAttribute('src', 'blob:structure')

@@ -1,5 +1,6 @@
 import {
   FlaskConical,
+  Atom,
   LayoutList,
   LogOut,
   PackageSearch,
@@ -18,6 +19,11 @@ const navItems = [
     to: '/bottles',
     label: 'All bottles',
     icon: PackageSearch,
+  },
+  {
+    to: '/structure-editor',
+    label: 'Structure editor',
+    icon: Atom,
   },
   {
     to: '/quality',
