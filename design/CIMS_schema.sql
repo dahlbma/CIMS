@@ -21,8 +21,13 @@
 --     are both rows in sub_locations, under a parent row in locations.
 --   * StorageBarcodeId is sub_locations.barcode. Storageid is the stable
 --     fallback when a storage barcode is missing.
---   * Egenskap is mapped through location_types; bottles store the stable
---     English code and the lookup exposes the English display name.
+--   * Egenskap is mapped through location_types and stored once on each
+--     bottle. Physical sub-locations can accept multiple location types
+--     through sub_location_location_types; USER destinations accept all.
+--   * Imported barcoded bottles may retain NULL location_type until they
+--     are classified. Moving such a bottle to a single-type physical
+--     destination assigns that type; multi/untyped destinations require an
+--     explicit classification.
 --
 
 CREATE DATABASE IF NOT EXISTS CIMS
@@ -99,6 +104,32 @@ CREATE TABLE locations (
       )
 ) ENGINE=InnoDB;
 
+-- Controlled bottle classifications. source_label_sv provides the direct
+-- mapping from the current CSV's Egenskap value.
+CREATE TABLE location_types (
+    code VARCHAR(48) NOT NULL,
+    display_name VARCHAR(80) NOT NULL,
+    source_label_sv VARCHAR(128) NULL,
+    is_active TINYINT(1) NOT NULL DEFAULT 1,
+    PRIMARY KEY (code),
+    UNIQUE KEY uq_location_types_source_label_sv (source_label_sv)
+) ENGINE=InnoDB;
+
+INSERT INTO location_types (code, display_name, source_label_sv) VALUES
+  ('ORGANIC_COMPOUNDS', 'Organic compounds', 'Organiska ämnen'),
+  ('INORGANIC_SUBSTANCES_SALTS', 'Inorganic substances/Salts',
+   'Oorganiska ämnen/Salter'),
+  ('HYDRIDES', 'Hydrides', 'Hydrider'),
+  ('FRIDGE', 'Fridge', 'Kyl'),
+  ('FREEZER', 'Freezer', 'Frys -40'),
+  ('ACIDS', 'Acids', 'Syror'),
+  ('PRECURSORS', 'Precursors', 'Prekursorer'),
+  ('CATALYSTS', 'Catalysts', 'Katalysatorer'),
+  ('POISONS', 'Poisons', 'Gifter'),
+  ('GASES', 'Gases', 'Gaser'),
+  ('B_CLASS', 'B-class', 'A/B-kemikalier'),
+  ('BASES', 'Bases', 'Baser');
+
 -- A bottle always targets exactly one sub-location. Kinds are:
 --   STORAGE: Storage/Storageid/StorageBarcodeId from the CSV.
 --   ROOM:    synthetic direct-room target when Storage is blank; retains the
@@ -149,31 +180,21 @@ CREATE TABLE sub_locations (
       )
 ) ENGINE=InnoDB;
 
--- Controlled bottle classifications. source_label_sv provides the direct
--- mapping from the current CSV's Egenskap value.
-CREATE TABLE location_types (
-    code VARCHAR(48) NOT NULL,
-    display_name VARCHAR(80) NOT NULL,
-    source_label_sv VARCHAR(128) NULL,
-    is_active TINYINT(1) NOT NULL DEFAULT 1,
-    PRIMARY KEY (code),
-    UNIQUE KEY uq_location_types_source_label_sv (source_label_sv)
+-- Physical sub-locations may accept one or more bottle classifications.
+-- USER sub-locations are unrestricted and must not have rows here.
+CREATE TABLE sub_location_location_types (
+    sub_location_id BIGINT UNSIGNED NOT NULL,
+    location_type VARCHAR(48) NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (sub_location_id, location_type),
+    KEY ix_sub_location_location_types_type (location_type),
+    CONSTRAINT fk_sub_location_location_types_sub_location
+      FOREIGN KEY (sub_location_id) REFERENCES sub_locations(id)
+      ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT fk_sub_location_location_types_type
+      FOREIGN KEY (location_type) REFERENCES location_types(code)
+      ON UPDATE CASCADE ON DELETE RESTRICT
 ) ENGINE=InnoDB;
-
-INSERT INTO location_types (code, display_name, source_label_sv) VALUES
-  ('ORGANIC_COMPOUNDS', 'Organic compounds', 'Organiska ämnen'),
-  ('INORGANIC_SUBSTANCES_SALTS', 'Inorganic substances/Salts',
-   'Oorganiska ämnen/Salter'),
-  ('HYDRIDES', 'Hydrides', 'Hydrider'),
-  ('FRIDGE', 'Fridge', 'Kyl'),
-  ('FREEZER', 'Freezer', 'Frys -40'),
-  ('ACIDS', 'Acids', 'Syror'),
-  ('PRECURSORS', 'Precursors', 'Prekursorer'),
-  ('CATALYSTS', 'Catalysts', 'Katalysatorer'),
-  ('POISONS', 'Poisons', 'Gifter'),
-  ('GASES', 'Gases', 'Gaser'),
-  ('B_CLASS', 'B-class', 'A/B-kemikalier'),
-  ('BASES', 'Bases', 'Baser');
 
 -- One row per KLARA catalogue product. cims_id is explicitly seeded with
 -- Klaraid during import; new products continue AUTO_INCREMENT above the
@@ -299,7 +320,10 @@ CREATE TABLE inventory_registrations (
 ) ENGINE=InnoDB;
 
 -- One row per physical bottle. Barcode is stable across yearly copying.
--- Placeholder bottle IDs are deterministic, for example TMP-2843384.
+-- location_type comes from that bottle's Egenskap and is intentionally not a
+-- compound property, so one cims_id may have bottles with different types.
+-- It remains NULL for reviewed/imported bottles awaiting classification.
+-- Source rows without a Barcode remain staged and are not inserted here.
 CREATE TABLE bottles (
     bottle_id VARCHAR(64) NOT NULL,
     cims_id BIGINT UNSIGNED NOT NULL,
@@ -474,12 +498,191 @@ CREATE TABLE import_staging_rows (
       ON UPDATE CASCADE ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
+DELIMITER $$
+
+CREATE TRIGGER trg_bottles_placement_before_insert
+BEFORE INSERT ON bottles
+FOR EACH ROW
+BEGIN
+    DECLARE destination_kind VARCHAR(16);
+
+    SELECT kind
+      INTO destination_kind
+      FROM sub_locations
+     WHERE id = NEW.sub_location_id;
+
+    IF destination_kind IS NOT NULL
+       AND destination_kind <> 'USER'
+       AND NEW.location_type IS NULL
+       AND (
+         NEW.import_batch_id IS NULL
+         OR NEW.import_row_number IS NULL
+       ) THEN
+        SIGNAL SQLSTATE '45000'
+          SET MESSAGE_TEXT = 'A physical placement requires a bottle location_type outside import';
+    ELSEIF destination_kind IS NOT NULL
+       AND destination_kind <> 'USER'
+       AND NEW.location_type IS NOT NULL
+       AND NOT EXISTS (
+         SELECT 1
+           FROM sub_location_location_types
+          WHERE sub_location_id = NEW.sub_location_id
+            AND location_type = NEW.location_type
+       ) THEN
+        SIGNAL SQLSTATE '45000'
+          SET MESSAGE_TEXT = 'Physical sub-location must accept the bottle location_type';
+    END IF;
+END$$
+
+CREATE TRIGGER trg_bottles_placement_before_update
+BEFORE UPDATE ON bottles
+FOR EACH ROW
+BEGIN
+    DECLARE destination_kind VARCHAR(16);
+    DECLARE accepted_type_count INT;
+    DECLARE sole_accepted_type VARCHAR(48);
+
+    SELECT kind
+      INTO destination_kind
+      FROM sub_locations
+     WHERE id = NEW.sub_location_id;
+
+    IF destination_kind IS NOT NULL
+       AND destination_kind <> 'USER'
+       AND NEW.sub_location_id <> OLD.sub_location_id
+       AND NEW.location_type IS NULL THEN
+        SELECT COUNT(*), MAX(location_type)
+          INTO accepted_type_count, sole_accepted_type
+          FROM sub_location_location_types
+         WHERE sub_location_id = NEW.sub_location_id;
+
+        IF accepted_type_count = 1 THEN
+            SET NEW.location_type = sole_accepted_type;
+        ELSE
+            SIGNAL SQLSTATE '45000'
+              SET MESSAGE_TEXT = 'An unclassified bottle requires a single-type physical destination or explicit classification';
+        END IF;
+    END IF;
+
+    IF destination_kind IS NOT NULL
+       AND destination_kind <> 'USER'
+       AND NEW.location_type IS NULL
+       AND (
+         NEW.sub_location_id <> OLD.sub_location_id
+         OR OLD.location_type IS NOT NULL
+       ) THEN
+        SIGNAL SQLSTATE '45000'
+          SET MESSAGE_TEXT = 'A classified bottle cannot become unclassified at a physical placement';
+    ELSEIF destination_kind IS NOT NULL
+       AND destination_kind <> 'USER'
+       AND NEW.location_type IS NOT NULL
+       AND NOT EXISTS (
+         SELECT 1
+           FROM sub_location_location_types
+          WHERE sub_location_id = NEW.sub_location_id
+            AND location_type = NEW.location_type
+       ) THEN
+        SIGNAL SQLSTATE '45000'
+          SET MESSAGE_TEXT = 'Physical sub-location must accept the bottle location_type';
+    END IF;
+END$$
+
+CREATE TRIGGER trg_sub_location_types_before_insert
+BEFORE INSERT ON sub_location_location_types
+FOR EACH ROW
+BEGIN
+    DECLARE destination_kind VARCHAR(16);
+
+    SELECT kind
+      INTO destination_kind
+      FROM sub_locations
+     WHERE id = NEW.sub_location_id;
+
+    IF destination_kind = 'USER' THEN
+        SIGNAL SQLSTATE '45000'
+          SET MESSAGE_TEXT = 'USER sub-locations must not have restricted location types';
+    END IF;
+END$$
+
+CREATE TRIGGER trg_sub_location_types_before_update
+BEFORE UPDATE ON sub_location_location_types
+FOR EACH ROW
+BEGIN
+    DECLARE destination_kind VARCHAR(16);
+
+    SELECT kind
+      INTO destination_kind
+      FROM sub_locations
+     WHERE id = NEW.sub_location_id;
+
+    IF destination_kind = 'USER' THEN
+        SIGNAL SQLSTATE '45000'
+          SET MESSAGE_TEXT = 'USER sub-locations must not have restricted location types';
+    ELSEIF EXISTS (
+      SELECT 1
+        FROM bottles
+       WHERE sub_location_id = OLD.sub_location_id
+         AND location_type = OLD.location_type
+    ) THEN
+        SIGNAL SQLSTATE '45000'
+          SET MESSAGE_TEXT = 'Cannot replace a location_type used by a bottle at this destination';
+    END IF;
+END$$
+
+CREATE TRIGGER trg_sub_location_types_before_delete
+BEFORE DELETE ON sub_location_location_types
+FOR EACH ROW
+BEGIN
+    IF EXISTS (
+      SELECT 1
+        FROM bottles
+       WHERE sub_location_id = OLD.sub_location_id
+         AND location_type = OLD.location_type
+    ) THEN
+        SIGNAL SQLSTATE '45000'
+          SET MESSAGE_TEXT = 'Cannot remove a location_type used by a bottle at this destination';
+    END IF;
+END$$
+
+CREATE TRIGGER trg_sub_locations_placement_before_update
+BEFORE UPDATE ON sub_locations
+FOR EACH ROW
+BEGIN
+    IF NEW.kind = 'USER'
+       AND EXISTS (
+         SELECT 1
+           FROM sub_location_location_types
+          WHERE sub_location_id = NEW.id
+       ) THEN
+        SIGNAL SQLSTATE '45000'
+          SET MESSAGE_TEXT = 'USER sub-locations must not have restricted location types';
+    ELSEIF NEW.kind <> 'USER'
+       AND EXISTS (
+         SELECT 1
+           FROM bottles b
+          WHERE b.sub_location_id = NEW.id
+            AND b.location_type IS NOT NULL
+            AND NOT EXISTS (
+              SELECT 1
+                FROM sub_location_location_types slt
+               WHERE slt.sub_location_id = NEW.id
+                 AND slt.location_type = b.location_type
+            )
+       ) THEN
+        SIGNAL SQLSTATE '45000'
+          SET MESSAGE_TEXT = 'Physical sub-location must accept every current bottle location_type';
+    END IF;
+END$$
+
+DELIMITER ;
+
 -- Import rules that must be implemented in code (not inferred from DDL):
 -- 1) Read the CSV as Windows-1252 with delimiter ';', LF line endings and
 --    exactly the 48 expected headers. Store decoded Unicode in raw_row JSON.
 -- 2) Bottle rows are 19,837 Inventering plus 3,040 Inköp rows. The 86
---    Inventering rows without Barcode receive TMP-{transid} IDs and
---    is_placeholder_id=1. A row without both Barcode and transid is an error.
+--    Inventering rows without Barcode remain in import_staging_rows until a
+--    barcode is supplied. TMP-{transid} is retained only as a candidate
+--    staging identifier. A row without both Barcode and transid is an error.
 -- 3) Barcode is the durable match key for re-imports. Inventoryid and transid
 --    change on yearly copy and must not be used as physical-bottle identity.
 -- 4) Max lagrad mängd updates inventory_registrations, not compound. The 98
@@ -502,9 +705,13 @@ CREATE TABLE import_staging_rows (
 --    it for compound.cas_number but retain the raw source value in JSON.
 -- 9) bastfore='0' is kept in expiry_raw and leaves expiry_date NULL until
 --    the source convention is confirmed.
--- 10) Map Egenskap exactly through location_types.source_label_sv. Never
---     infer the type from Room or Storage. The 730 bottle rows with a blank
---     Egenskap remain NULL and produce a validation warning.
+-- 10) Map each populated bottle Egenskap exactly through
+--     location_types.source_label_sv. A physical destination may accept
+--     multiple bottle types; never replace a populated bottle value.
+--     The 730 blank bottle rows are reconciled by destination: 308 inherit
+--     the one unambiguous physical type and 422 remain unresolved. Of those,
+--     382 barcoded bottles are materialized with NULL location_type and 40
+--     barcode-less rows remain staged.
 -- 11) Preserve Beställare, artnr, conc, pack_size, pack_unit and quality in
 --     their bottle columns even where they are blank in this snapshot.
 -- 12) Use the XLSX only to supplement matching Klaraid values with SMILES,

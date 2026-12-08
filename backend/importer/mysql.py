@@ -15,6 +15,7 @@ from .source import (
     ParsedInventory,
     is_personal_user_row,
     is_temporary_user_row,
+    physical_destination_key,
     raw_row_json,
     user_code_for_row,
 )
@@ -31,6 +32,7 @@ REQUIRED_TABLES = frozenset(
         "inventory_registrations",
         "location_types",
         "locations",
+        "sub_location_location_types",
         "sub_locations",
         "suppliers",
         "users",
@@ -777,6 +779,34 @@ class InventoryImporter:
                 )
             ).mappings()
         }
+        sub_location_ids = {
+            "ROOM": room_by_source,
+            "STORAGE": storage_by_source,
+            "USER": user_by_code,
+        }
+        accepted_type_records = [
+            {
+                "sub_location_id": sub_location_ids[kind][source_id],
+                "location_type": location_type,
+            }
+            for (kind, source_id), location_types in sorted(
+                _physical_location_types(inventory).items()
+            )
+            for location_type in sorted(location_types)
+        ]
+        _execute_many(
+            connection,
+            """
+            INSERT IGNORE INTO sub_location_location_types (
+                sub_location_id,
+                location_type
+            ) VALUES (
+                :sub_location_id,
+                :location_type
+            )
+            """,
+            accepted_type_records,
+        )
         return {
             "ROOM": room_by_source,
             "STORAGE": storage_by_source,
@@ -964,7 +994,10 @@ class InventoryImporter:
     ) -> None:
         parameters = []
         for row in inventory.rows:
-            if row.record_kind != "BOTTLE":
+            if (
+                row.record_kind != "BOTTLE"
+                or not row.is_materializable
+            ):
                 continue
             sub_location_id = _current_sub_location_id(
                 row,
@@ -1091,7 +1124,9 @@ class InventoryImporter:
                 source_transaction_id = VALUES(source_transaction_id),
                 source_record_type = VALUES(source_record_type),
                 sub_location_id = VALUES(sub_location_id),
-                location_type = VALUES(location_type),
+                location_type = COALESCE(
+                    VALUES(location_type), location_type
+                ),
                 quantity_value = VALUES(quantity_value),
                 quantity_unit = VALUES(quantity_unit),
                 normalized_quantity_value = VALUES(normalized_quantity_value),
@@ -1126,11 +1161,21 @@ class InventoryImporter:
     ) -> None:
         parameters = []
         for row in inventory.rows:
-            if row.record_kind != "BOTTLE":
+            if (
+                row.record_kind != "BOTTLE"
+                or not row.is_materializable
+            ):
                 continue
             destination_id = _current_sub_location_id(
                 row,
                 sub_location_ids,
+            )
+            inference_note = (
+                " Egenskap was blank and the bottle location_type was inferred "
+                "from its unambiguous physical sub-location."
+                if row.location_type_source
+                == "INFERRED_FROM_SUB_LOCATION"
+                else ""
             )
             parameters.append(
                 {
@@ -1147,7 +1192,7 @@ class InventoryImporter:
                         f"Imported {row.value('transtyp')} transaction "
                         f"{row.value('transid')} from "
                         f"{inventory.source_path.name}, source row "
-                        f"{row.row_number}."
+                        f"{row.row_number}.{inference_note}"
                     ),
                 }
             )
@@ -1195,7 +1240,10 @@ class InventoryImporter:
                     ],
                     "bottle_id": (
                         row.bottle_id
-                        if row.record_kind == "BOTTLE"
+                        if (
+                            row.record_kind == "BOTTLE"
+                            and row.is_materializable
+                        )
                         else None
                     ),
                     "validation_status": (
@@ -1226,7 +1274,7 @@ class InventoryImporter:
     ) -> None:
         report = inventory.report()
         report["committed_tables"] = {
-            "bottle_rows": report["bottle_rows"],
+            "bottle_rows": report["materializable_bottle_rows"],
             "compounds": len(
                 {row.value("Klaraid") for row in inventory.rows}
             ),
@@ -1267,6 +1315,23 @@ def _execute_many(
 ) -> None:
     if parameters:
         connection.execute(text(statement), list(parameters))
+
+
+def _physical_location_types(
+    inventory: ParsedInventory,
+) -> dict[tuple[str, int], set[str]]:
+    result: dict[tuple[str, int], set[str]] = defaultdict(set)
+    for row in inventory.rows:
+        if (
+            row.record_kind != "BOTTLE"
+            or not row.is_materializable
+            or row.location_type is None
+        ):
+            continue
+        key = physical_destination_key(row.values)
+        if key is not None:
+            result[key].add(row.location_type)
+    return dict(result)
 
 
 def _unique_by(

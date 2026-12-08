@@ -84,7 +84,16 @@ def test_current_export_matches_import_contract() -> None:
     assert report["bottle_rows"] == 22_877
     assert report["barcoded_bottles"] == 22_791
     assert report["placeholder_bottles"] == 86
-    assert report["blank_location_types"] == 730
+    assert report["source_blank_location_types"] == 730
+    assert report["blank_location_types"] == 422
+    assert report["deferred_location_types"] == 422
+    assert report["materialized_deferred_location_types"] == 382
+    assert report["inferred_location_types"] == 308
+    assert report["materializable_bottle_rows"] == 22_791
+    assert report["blocked_bottle_rows"] == 86
+    assert report["blocked_bottle_reasons"] == {
+        "bottle_barcode_missing": 86,
+    }
     assert report["discarded_bottles"] == 247
     assert report["new_users"] == [
         "r1706",
@@ -110,7 +119,7 @@ def test_requires_exact_header_order(tmp_path: Path) -> None:
     assert exc_info.value.issues[0].code == "header_mismatch"
 
 
-def test_decodes_cp1252_and_creates_placeholder_bottle(
+def test_decodes_cp1252_and_stages_bottle_without_barcode(
     tmp_path: Path,
 ) -> None:
     path = _write_csv(
@@ -132,6 +141,8 @@ def test_decodes_cp1252_and_creates_placeholder_bottle(
     assert row.value("prodnam") == "Testlösning"
     assert row.bottle_id == "TMP-2001"
     assert row.is_placeholder_id is True
+    assert row.is_materializable is False
+    assert row.placement_block_reason == "bottle_barcode_missing"
     assert row.location_type == "FRIDGE"
     assert {issue.code for issue in row.warnings} == {
         "placeholder_bottle_id"
@@ -161,6 +172,164 @@ def test_reports_blank_and_unknown_location_types_as_warnings(
     assert inventory.rows[0].warnings[0].code == "blank_location_type"
     assert inventory.rows[1].location_type is None
     assert inventory.rows[1].warnings[0].code == "unknown_location_type"
+
+
+def test_infers_blank_location_type_from_unambiguous_sub_location(
+    tmp_path: Path,
+) -> None:
+    path = _write_csv(
+        tmp_path / "inventory.csv",
+        [
+            _row(
+                Inventoryid="1001",
+                transid="2001",
+                Barcode="B1",
+                Egenskap="Kyl",
+            ),
+            _row(
+                Inventoryid="1002",
+                transid="2002",
+                Barcode="B2",
+                Egenskap="",
+            ),
+        ],
+    )
+
+    inventory = parse_inventory(path, tmp_path / "users.txt")
+
+    assert inventory.rows[0].location_type == "FRIDGE"
+    assert inventory.rows[1].location_type == "FRIDGE"
+    assert (
+        inventory.rows[1].location_type_source
+        == "INFERRED_FROM_SUB_LOCATION"
+    )
+    assert inventory.rows[1].is_materializable is True
+    assert {
+        issue.code for issue in inventory.rows[1].warnings
+    } == {"location_type_inferred_from_sub_location"}
+
+
+def test_allows_one_compound_to_have_bottle_specific_types(
+    tmp_path: Path,
+) -> None:
+    path = _write_csv(
+        tmp_path / "inventory.csv",
+        [
+            _row(
+                Inventoryid="1001",
+                transid="2001",
+                Barcode="B1",
+                Storageid="100",
+                StorageBarcodeId="SL100",
+                Egenskap="Kyl",
+            ),
+            _row(
+                Inventoryid="1002",
+                transid="2002",
+                Barcode="B2",
+                Storageid="101",
+                Storage="Freezer|Shelf 1",
+                StorageBarcodeId="SL101",
+                Egenskap="Frys -40",
+            ),
+        ],
+    )
+
+    inventory = parse_inventory(path, tmp_path / "users.txt")
+
+    assert inventory.has_errors is False
+    assert {row.value("Klaraid") for row in inventory.rows} == {"500"}
+    assert {row.location_type for row in inventory.rows} == {
+        "FRIDGE",
+        "FREEZER",
+    }
+
+
+def test_materializes_bottles_at_mixed_physical_sub_location(
+    tmp_path: Path,
+) -> None:
+    path = _write_csv(
+        tmp_path / "inventory.csv",
+        [
+            _row(
+                Inventoryid="1001",
+                transid="2001",
+                Barcode="B1",
+                Egenskap="Organiska ämnen",
+            ),
+            _row(
+                Inventoryid="1002",
+                transid="2002",
+                Barcode="B2",
+                Egenskap="Kyl",
+            ),
+            _row(
+                Inventoryid="1003",
+                transid="2003",
+                Barcode="B3",
+                Egenskap="",
+            ),
+        ],
+    )
+
+    inventory = parse_inventory(path, tmp_path / "users.txt")
+
+    assert all(row.is_materializable for row in inventory.rows)
+    assert [row.location_type for row in inventory.rows] == [
+        "ORGANIC_COMPOUNDS",
+        "FRIDGE",
+        None,
+    ]
+    assert inventory.report()["blocked_bottle_rows"] == 0
+
+
+def test_materializes_unclassified_bottle_at_user_sub_location(
+    tmp_path: Path,
+) -> None:
+    path = _write_csv(
+        tmp_path / "inventory.csv",
+        [
+            _row(
+                Room="Test Person",
+                RoomBarcodeId="r100",
+                floor="Users CIMS",
+                Storage="",
+                Storageid="",
+                StorageBarcodeId="",
+                Egenskap="",
+            )
+        ],
+    )
+
+    inventory = parse_inventory(path, tmp_path / "users.txt")
+    row = inventory.rows[0]
+
+    assert row.location_type is None
+    assert row.is_materializable is True
+    assert row.placement_block_reason is None
+
+
+def test_invalid_destination_id_remains_a_validation_error(
+    tmp_path: Path,
+) -> None:
+    path = _write_csv(
+        tmp_path / "inventory.csv",
+        [
+            _row(
+                Roomid="not-an-id",
+                Storage="",
+                Storageid="",
+                StorageBarcodeId="",
+            )
+        ],
+    )
+
+    inventory = parse_inventory(path, tmp_path / "users.txt")
+
+    assert inventory.has_errors is True
+    assert "roomid_invalid" in {
+        issue.code for issue in inventory.issues
+    }
 
 
 def test_resolves_new_users_and_reports_configured_aliases(

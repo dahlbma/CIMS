@@ -63,6 +63,13 @@ def build_parser() -> argparse.ArgumentParser:
             "CIMS using CIMS_DB_PASSWORD and the cims_user development user."
         ),
     )
+    import_command.add_argument(
+        "--mysql-login-path",
+        help=(
+            "MySQL login path created with mysql_config_editor, for example "
+            "'cims'. Defaults to CIMS_MYSQL_LOGIN_PATH when set."
+        ),
+    )
     return parser
 
 
@@ -90,7 +97,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 1
 
         engine = create_engine(
-            database_url(args.database_url),
+            database_url(args.database_url, args.mysql_login_path),
             pool_pre_ping=True,
         )
         try:
@@ -214,6 +221,19 @@ def _print_human_report(
         f"{result['bottle_rows']:,} "
         f"({result['barcoded_bottles']:,} barcoded, "
         f"{result['placeholder_bottles']:,} placeholders)"
+    )
+    print(
+        "Placement: "
+        f"{result['materializable_bottle_rows']:,} materializable, "
+        f"{result['blocked_bottle_rows']:,} staged for review"
+    )
+    print(
+        "Location types: "
+        f"{result['inferred_location_types']:,} inferred from an unambiguous "
+        "physical sub-location, "
+        f"{result['materialized_deferred_location_types']:,} materialized "
+        f"without a type, {result['blank_location_types']:,} unresolved source "
+        "values"
     )
     print(
         "Validation: "

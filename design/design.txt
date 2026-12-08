@@ -11,7 +11,7 @@ The frontend should be a React web interface with these features:
 - Checkout chemical to a user, checkin chemical to the a location
 - Discard a bottle (don't delete it from the database, mark it as Discarded)
 - Register a new bottle, with Structure
-- Bottles can only be placed in sub_locations that has the same location_type as the bottle and of course all bottle can be placed at any user.
+- Assign one location_type to each barcoded bottle from its "Egenskap" value. Safely infer the type for blank rows when the current physical sub_location has exactly one type. If the type is still unresolved, import the barcoded bottle without a location_type and assign it on the first move to a physical sub_location with exactly one accepted type. Rows without Barcode remain staged until a real barcode is supplied. A physical sub_location can accept multiple location_types, and every classified bottle can be placed with any user.
 
 
 Tools:

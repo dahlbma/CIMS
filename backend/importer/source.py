@@ -5,7 +5,7 @@ import hashlib
 import io
 import json
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -76,6 +76,9 @@ class InventoryRow:
     record_kind: str
     bottle_id: str | None
     location_type: str | None
+    location_type_source: str | None
+    is_materializable: bool
+    placement_block_reason: str | None
     is_placeholder_id: bool
     issues: tuple[ValidationIssue, ...]
 
@@ -175,8 +178,37 @@ class ParsedInventory:
             "discarded_bottles": sum(
                 bool(row.value("Discarded")) for row in bottle_rows
             ),
+            "source_blank_location_types": sum(
+                not row.value("Egenskap") for row in bottle_rows
+            ),
             "blank_location_types": sum(
                 not row.location_type for row in bottle_rows
+            ),
+            "inferred_location_types": sum(
+                row.location_type_source == "INFERRED_FROM_SUB_LOCATION"
+                for row in bottle_rows
+            ),
+            "deferred_location_types": sum(
+                row.location_type is None for row in bottle_rows
+            ),
+            "materialized_deferred_location_types": sum(
+                row.is_materializable and row.location_type is None
+                for row in bottle_rows
+            ),
+            "materializable_bottle_rows": sum(
+                row.is_materializable for row in bottle_rows
+            ),
+            "blocked_bottle_rows": sum(
+                not row.is_materializable for row in bottle_rows
+            ),
+            "blocked_bottle_reasons": dict(
+                sorted(
+                    Counter(
+                        row.placement_block_reason
+                        for row in bottle_rows
+                        if row.placement_block_reason
+                    ).items()
+                )
             ),
             "warning_codes": dict(sorted(warning_codes.items())),
             "error_codes": dict(sorted(error_codes.items())),
@@ -288,6 +320,7 @@ def parse_inventory(
 
     users = _build_user_catalog(raw_rows, users_file)
     rows, row_uniqueness_issues = _validate_rows(raw_rows)
+    rows = _reconcile_bottle_placements(rows)
 
     return ParsedInventory(
         source_path=source.resolve(),
@@ -320,6 +353,20 @@ def user_code_for_row(values: Mapping[str, str]) -> str | None:
     if is_temporary_user_row(values):
         return values["StorageBarcodeId"].strip()
     return None
+
+
+def physical_destination_key(
+    values: Mapping[str, str],
+) -> tuple[str, int] | None:
+    if user_code_for_row(values) is not None:
+        return None
+    storage_id = values["Storageid"].strip()
+    source_id = storage_id or values["Roomid"].strip()
+    try:
+        identifier = int(source_id)
+    except (TypeError, ValueError):
+        return None
+    return ("STORAGE" if storage_id else "ROOM"), identifier
 
 
 def _build_user_catalog(
@@ -696,8 +743,9 @@ def _validate_rows(
                     "WARNING",
                     "placeholder_bottle_id",
                     (
-                        f"Barcode is blank; temporary bottle ID "
-                        f"{bottle_id} will be used."
+                        f"Barcode is blank; candidate bottle ID {bottle_id} is "
+                        "retained in staging only until a source barcode is "
+                        "supplied."
                     ),
                     row_number,
                     "Barcode",
@@ -817,6 +865,13 @@ def _validate_rows(
                 record_kind=record_kind,
                 bottle_id=bottle_id,
                 location_type=location_type,
+                location_type_source=(
+                    "SOURCE_EGENSKAP" if location_type is not None else None
+                ),
+                is_materializable=not is_placeholder,
+                placement_block_reason=(
+                    "bottle_barcode_missing" if is_placeholder else None
+                ),
                 is_placeholder_id=is_placeholder,
                 issues=tuple(issues),
             )
@@ -840,6 +895,124 @@ def _validate_rows(
         )
 
     return rows, uniqueness_issues
+
+
+def _reconcile_bottle_placements(
+    rows: Sequence[InventoryRow],
+) -> list[InventoryRow]:
+    destination_rows: dict[tuple[str, int], list[InventoryRow]] = defaultdict(
+        list
+    )
+    for row in rows:
+        if row.record_kind != "BOTTLE":
+            continue
+        key = physical_destination_key(row.values)
+        if key is not None:
+            destination_rows[key].append(row)
+
+    inferred_types: dict[tuple[str, int], str] = {}
+    destinations_with_unknown_types: set[tuple[str, int]] = set()
+    for key, grouped_rows in destination_rows.items():
+        known_types = {
+            row.location_type
+            for row in grouped_rows
+            if row.location_type is not None
+        }
+        has_unknown_type = any(
+            row.value("Egenskap") and row.location_type is None
+            for row in grouped_rows
+        )
+        if has_unknown_type:
+            destinations_with_unknown_types.add(key)
+        if len(known_types) == 1 and not has_unknown_type:
+            inferred_types[key] = next(iter(known_types))
+
+    reconciled: list[InventoryRow] = []
+    for row in rows:
+        if row.record_kind != "BOTTLE":
+            reconciled.append(row)
+            continue
+
+        key = physical_destination_key(row.values)
+        if row.location_type is not None:
+            reconciled.append(row)
+            continue
+
+        if key is None:
+            if row.value("Egenskap"):
+                reconciled.append(
+                    _block_unresolved_bottle(
+                        row,
+                        "unknown_source_location_type",
+                    )
+                )
+            else:
+                reconciled.append(row)
+            continue
+
+        inferred_type = inferred_types.get(key)
+        if inferred_type is not None:
+            issues = tuple(
+                replace(
+                    issue,
+                    code="location_type_inferred_from_sub_location",
+                    message=(
+                        f"Egenskap is blank; inferred location_type "
+                        f"{inferred_type!r} from the current physical "
+                        "sub-location."
+                    ),
+                )
+                if issue.code == "blank_location_type"
+                else issue
+                for issue in row.issues
+            )
+            reconciled.append(
+                replace(
+                    row,
+                    location_type=inferred_type,
+                    location_type_source="INFERRED_FROM_SUB_LOCATION",
+                    issues=issues,
+                )
+            )
+            continue
+
+        if row.value("Egenskap") or key in destinations_with_unknown_types:
+            reconciled.append(
+                _block_unresolved_bottle(
+                    row,
+                    "unknown_source_location_type",
+                )
+            )
+            continue
+
+        reconciled.append(row)
+
+    return reconciled
+
+
+def _block_unresolved_bottle(
+    row: InventoryRow,
+    reason: str,
+) -> InventoryRow:
+    issues = list(row.issues)
+    issues.append(
+        ValidationIssue(
+            "WARNING",
+            "bottle_location_type_requires_review",
+            (
+                "The bottle cannot be materialized because its location_type "
+                f"is unresolved: {reason.replace('_', ' ')}."
+            ),
+            row.row_number,
+            "Egenskap",
+        )
+    )
+    return replace(
+        row,
+        is_materializable=False,
+        placement_block_reason=reason,
+        issues=tuple(issues),
+    )
 
 
 def _issue(
