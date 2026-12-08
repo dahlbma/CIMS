@@ -1,0 +1,207 @@
+export type Role = 'READER' | 'ADMIN'
+
+export type Page<T> = {
+  items: T[]
+  total: number
+  limit: number
+  offset: number
+}
+
+export type Principal = {
+  user_code: string
+  role: Role
+}
+
+export type LoginResponse = Principal & {
+  access_token: string
+  token_type: 'bearer'
+}
+
+export type StructureStatus =
+  | 'UNPROCESSED'
+  | 'VALID'
+  | 'INVALID'
+  | 'UNSUPPORTED'
+  | 'MISSING'
+
+export type Compound = {
+  cims_id: number
+  name_prefix: string | null
+  name: string
+  cas_number: string | null
+  ec_number: string | null
+  reach_number: string | null
+  index_number: string | null
+  internal_references: string | null
+  molecular_weight: string | null
+  bottle_count: number
+  structure_status: StructureStatus
+  is_active: boolean
+  created_at: string
+  updated_at: string
+}
+
+export type LocationType = {
+  code: string
+  display_name: string
+  source_label_sv: string | null
+  is_active: boolean
+}
+
+export type Location = {
+  id: number
+  department_id: number
+  source_room_id: number | null
+  source_room_barcode: string | null
+  name: string
+  room_database: string | null
+  directory_path: string | null
+  property_name: string | null
+  building: string | null
+  floor: string | null
+  kind: 'ROOM' | 'USER_HUB'
+  is_active: boolean
+}
+
+export type SubLocation = {
+  id: number
+  location_id: number
+  name: string
+  kind: 'ROOM' | 'STORAGE' | 'USER'
+  source_storage_id: number | null
+  source_room_id: number | null
+  barcode: string | null
+  user_code: string | null
+  scanner_label: string | null
+  accepted_location_types: string[]
+  is_active: boolean
+}
+
+export type BottleStatus = 'AVAILABLE' | 'CHECKED_OUT' | 'DISCARDED' | 'MISSING'
+
+export type Bottle = {
+  bottle_id: string
+  cims_id: number
+  compound_name: string
+  inventory_registration_id: number
+  sub_location_id: number
+  sub_location_name: string
+  sub_location_kind: 'ROOM' | 'STORAGE' | 'USER'
+  sub_location_barcode: string | null
+  sub_location_scanner_label: string | null
+  location_type: string | null
+  quantity_value: string | null
+  quantity_unit: string | null
+  normalized_quantity_value: string | null
+  normalized_quantity_unit: string | null
+  item_count: number | null
+  supplier_id: number | null
+  supplier_name: string | null
+  purchaser_reference: string | null
+  article_number: string | null
+  concentration: string | null
+  package_size: string | null
+  package_unit: string | null
+  quality: string | null
+  batch_number: string | null
+  expiry_raw: string | null
+  expiry_date: string | null
+  free_text: string | null
+  import_country: string | null
+  status: BottleStatus
+  is_placeholder_id: boolean
+  discarded_at: string | null
+  discard_reason: string | null
+  location_id: number | null
+  location_name: string | null
+  user_code: string | null
+  source_year: number | null
+  source_inventory_id: number | null
+  department_id: number | null
+  department_name: string | null
+  registration_local_name: string | null
+  registration_comment: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type BottleEventType =
+  | 'IMPORTED'
+  | 'REGISTERED'
+  | 'CHECKED_OUT'
+  | 'CHECKED_IN'
+  | 'DISCARDED'
+  | 'RESTORED'
+  | 'MOVED'
+  | 'QUANTITY_ADJUSTED'
+  | 'COMMENTED'
+  | 'BARCODE_REPLACED'
+  | 'LOCATION_TYPE_CHANGED'
+
+export type BottleEvent = {
+  id: number
+  bottle_id: string
+  event_type: BottleEventType
+  actor_user_code: string | null
+  from_sub_location_id: number | null
+  to_sub_location_id: number | null
+  previous_status: BottleStatus | null
+  new_status: BottleStatus | null
+  previous_location_type: string | null
+  new_location_type: string | null
+  quantity_delta: string | null
+  note: string | null
+  occurred_at: string
+}
+
+export type Department = {
+  id: number
+  source_org_id: number | null
+  name: string
+  business_area: string | null
+}
+
+export type Supplier = {
+  id: number
+  source_supplier_id: number | null
+  name: string | null
+}
+
+export type BottleFilterOptions = {
+  departments: Department[]
+  suppliers: Supplier[]
+  units: string[]
+}
+
+export type DataQualityAlias = {
+  code: string
+  configured_name: string
+  source_names: string[]
+}
+
+export type DataQuality = {
+  summary: {
+    missing_barcode: number
+    missing_structure: number
+    no_storage_barcode: number
+    unclassified_location_type: number
+    unresolved_user_aliases: number
+    staged_bottles: number
+  }
+  aliases: DataQualityAlias[]
+}
+
+export type BottleFilters = {
+  cims_id?: number
+  location_id?: number
+  sub_location_id?: number
+  user_code?: string
+  status?: BottleStatus
+  location_type?: string
+  department_id?: number
+  supplier_id?: number
+  unit?: string
+  expiry_from?: string
+  expiry_to?: string
+  unclassified?: boolean
+}

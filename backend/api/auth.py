@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from backend.config import ApiCredential, ApiSettings, Role
+from backend.config import ApiCredential, ApiSettings, LoginCredential, Role
 
 
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -71,6 +71,20 @@ def require_admin(
             detail="Administrator role required.",
         )
     return principal
+
+
+def authenticate_login(
+    username: str,
+    password: str,
+    credentials: tuple[LoginCredential, ...],
+) -> LoginCredential | None:
+    matched = None
+    for credential in credentials:
+        if secrets.compare_digest(username, credential.username) and (
+            secrets.compare_digest(password, credential.password)
+        ):
+            matched = credential
+    return matched
 
 
 def _find_credential(

@@ -1,0 +1,89 @@
+import { ExternalLink } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import type { Bottle } from '../api/types'
+import { formatDate, formatQuantity } from '../utils/format'
+import { StatusBadge, TypeBadge } from './Badges'
+
+export function BottleTable({
+  bottles,
+  showCompound = true,
+}: {
+  bottles: Bottle[]
+  showCompound?: boolean
+}) {
+  return (
+    <div className="table-scroll">
+      <table className="data-table bottle-table">
+        <thead>
+          <tr>
+            <th>Bottle</th>
+            {showCompound && <th>Compound</th>}
+            <th>Type</th>
+            <th>Quantity</th>
+            <th>Current destination</th>
+            <th>Status</th>
+            <th>Expiry</th>
+            <th aria-label="Open bottle" />
+          </tr>
+        </thead>
+        <tbody>
+          {bottles.map((bottle) => (
+            <tr key={bottle.bottle_id}>
+              <td>
+                <Link
+                  className="primary-cell-link"
+                  to={`/bottles/${encodeURIComponent(bottle.bottle_id)}`}
+                >
+                  {bottle.bottle_id}
+                </Link>
+                {bottle.is_placeholder_id && (
+                  <span className="row-note">Temporary ID</span>
+                )}
+              </td>
+              {showCompound && (
+                <td>
+                  <Link
+                    className="compound-link"
+                    to={`/compounds/${bottle.cims_id}`}
+                  >
+                    {bottle.compound_name}
+                  </Link>
+                  <span className="row-note">CIMS {bottle.cims_id}</span>
+                </td>
+              )}
+              <td>
+                <TypeBadge type={bottle.location_type} />
+              </td>
+              <td>{formatQuantity(bottle.quantity_value, bottle.quantity_unit)}</td>
+              <td>
+                <strong className="destination-name">
+                  {bottle.sub_location_kind === 'USER'
+                    ? bottle.user_code || bottle.sub_location_name
+                    : bottle.sub_location_name}
+                </strong>
+                <span className="row-note">
+                  {bottle.sub_location_kind === 'USER'
+                    ? bottle.sub_location_name
+                    : bottle.location_name || 'Location unavailable'}
+                </span>
+              </td>
+              <td>
+                <StatusBadge status={bottle.status} />
+              </td>
+              <td>{formatDate(bottle.expiry_date)}</td>
+              <td>
+                <Link
+                  className="table-action"
+                  to={`/bottles/${encodeURIComponent(bottle.bottle_id)}`}
+                  aria-label={`Open bottle ${bottle.bottle_id}`}
+                >
+                  <ExternalLink size={16} />
+                </Link>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}

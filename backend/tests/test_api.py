@@ -8,7 +8,12 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from backend.api.app import create_app
-from backend.config import ApiCredential, ApiSettings, Role
+from backend.config import (
+    ApiCredential,
+    ApiSettings,
+    LoginCredential,
+    Role,
+)
 from backend.models import (
     Base,
     Bottle,
@@ -143,12 +148,25 @@ def client() -> Iterator[TestClient]:
         session.add(fridge_compatibility)
         session.commit()
 
+    login_api_credential = ApiCredential(
+        "login-session-token",
+        "r-admin",
+        Role.ADMIN,
+    )
     settings = ApiSettings(
         environment="test",
         log_level="DEBUG",
         api_credentials=(
             ApiCredential("reader-token", "r-reader", Role.READER),
             ApiCredential("admin-token", "r-admin", Role.ADMIN),
+            login_api_credential,
+        ),
+        login_credentials=(
+            LoginCredential(
+                username="fixture-user",
+                password="fixture-password",
+                api_credential=login_api_credential,
+            ),
         ),
     )
     with TestClient(create_app(settings=settings, engine=engine)) as test_client:
@@ -165,6 +183,37 @@ def test_health_is_public(client: TestClient) -> None:
 
 def test_api_requires_bearer_token(client: TestClient) -> None:
     response = client.get("/api/health")
+
+    assert response.status_code == 401
+
+
+def test_username_password_login_issues_session_token(
+    client: TestClient,
+) -> None:
+    response = client.post(
+        "/api/login",
+        json={
+            "username": "fixture-user",
+            "password": "fixture-password",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "access_token": "login-session-token",
+        "token_type": "bearer",
+        "user_code": "r-admin",
+        "role": "ADMIN",
+    }
+
+
+def test_username_password_login_rejects_invalid_password(
+    client: TestClient,
+) -> None:
+    response = client.post(
+        "/api/login",
+        json={"username": "fixture-user", "password": "wrong"},
+    )
 
     assert response.status_code == 401
 
@@ -196,9 +245,46 @@ def test_reader_can_page_compounds_and_bottles(client: TestClient) -> None:
     assert compounds.status_code == 200
     assert compounds.json()["total"] == 1
     assert compounds.json()["items"][0]["cims_id"] == 500
+    assert compounds.json()["items"][0]["bottle_count"] == 1
+    assert compounds.json()["items"][0]["structure_status"] == "MISSING"
     assert bottles.status_code == 200
     assert bottles.json()["items"][0]["bottle_id"] == "B500"
     assert bottles.json()["items"][0]["location_type"] is None
+    assert bottles.json()["items"][0]["department_name"] == "CIMS test"
+
+
+def test_phase3_filter_options_and_data_quality(
+    client: TestClient,
+) -> None:
+    headers = {"Authorization": "Bearer reader-token"}
+    options = client.get("/api/bottle-filter-options", headers=headers)
+    quality = client.get("/api/data-quality", headers=headers)
+
+    assert options.status_code == 200
+    assert options.json()["departments"][0]["name"] == "CIMS test"
+    assert options.json()["units"] == ["g"]
+    assert quality.status_code == 200
+    assert quality.json()["summary"] == {
+        "missing_barcode": 0,
+        "missing_structure": 1,
+        "no_storage_barcode": 0,
+        "unclassified_location_type": 1,
+        "unresolved_user_aliases": 0,
+        "staged_bottles": 0,
+    }
+
+
+def test_bottle_list_supports_phase3_unclassified_filter(
+    client: TestClient,
+) -> None:
+    response = client.get(
+        "/api/bottles?unclassified=true",
+        headers={"Authorization": "Bearer reader-token"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["total"] == 1
+    assert response.json()["items"][0]["bottle_id"] == "B500"
 
 
 def test_users_route_requires_admin(client: TestClient) -> None:

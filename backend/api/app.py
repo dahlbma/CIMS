@@ -4,6 +4,7 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
@@ -53,6 +54,14 @@ def create_app(
     )
     install_request_logging(app)
     app.state.exception_logger = logging.getLogger("cims.exceptions")
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(application_settings.cors_origins),
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+        expose_headers=["X-Request-ID"],
+    )
     app.include_router(router)
 
     @app.get("/health", tags=["health"])

@@ -94,6 +94,21 @@ use user administration and mutation routes. Missing authentication
 configuration fails closed with HTTP 503; missing or invalid bearer tokens
 return HTTP 401 and insufficient roles return HTTP 403.
 
+For the Phase 3 browser login, configure a local username/password in the
+ignored root `.env`:
+
+```dotenv
+CIMS_LOGIN_USER=change-me
+CIMS_LOGIN_PASSWORD=change-me
+CIMS_LOGIN_USER_CODE=cims
+CIMS_LOGIN_ROLE=ADMIN
+```
+
+`cims-api` loads `.env` automatically. `POST /api/login` validates these local
+credentials and returns a server-generated bearer token; the password is not
+stored in the browser. The checked-in `.env.example` documents the variable
+names without populated credentials.
+
 Basic endpoints include:
 
 - `GET /health` for unauthenticated process liveness.
@@ -102,6 +117,29 @@ Basic endpoints include:
   types.
 - `GET /api/users` for administrators.
 - `POST /api/bottles/{bottle_id}/move` for administrators.
+
+## React inventory UI
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Vite listens on `http://127.0.0.1:5173` and uses
+`VITE_API_BASE_URL=http://127.0.0.1:8000/api` by default. Set that variable
+when the API runs on another port.
+
+The desktop UI provides compound and bottle search, detail pages, server-side
+bottle filters, event history, expiry/source-registration context, and a data
+quality dashboard. Build and test commands are:
+
+```bash
+cd frontend
+npm test
+npm run lint
+npm run build
+```
 
 All list endpoints are paged. Request logs are JSON and include a generated or
 provided `X-Request-ID`, method, path, status and duration. Tokens are never

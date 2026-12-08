@@ -1,0 +1,138 @@
+import { Beaker, Search } from 'lucide-react'
+import { useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
+import { api } from '../api/client'
+import { StructureBadge } from '../components/Badges'
+import { CompoundStructure } from '../components/CompoundStructure'
+import { PageHeader } from '../components/PageHeader'
+import { Pagination } from '../components/Pagination'
+import { EmptyState, ErrorState, LoadingState } from '../components/States'
+import { useResource } from '../hooks/useResource'
+
+const PAGE_SIZE = 25
+
+export function CompoundsPage() {
+  const [draftSearch, setDraftSearch] = useState('')
+  const [search, setSearch] = useState<string | undefined>()
+  const [offset, setOffset] = useState(0)
+  const compounds = useResource(
+    () => api.compounds(PAGE_SIZE, offset, search),
+    [offset, search],
+  )
+
+  function submitSearch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setOffset(0)
+    setSearch(draftSearch.trim() || undefined)
+  }
+
+  return (
+    <div className="page-stack">
+      <PageHeader
+        eyebrow="Catalogue"
+        title="Compounds"
+        description="Find catalogue chemicals by CIMS ID, product name or CAS number."
+      />
+
+      <section className="card toolbar-card">
+        <form className="search-form" onSubmit={submitSearch}>
+          <label className="field field--grow">
+            <span>Search compounds</span>
+            <div className="input-with-icon">
+              <Search size={17} aria-hidden="true" />
+              <input
+                value={draftSearch}
+                onChange={(event) => setDraftSearch(event.target.value)}
+                placeholder="Name, CAS or CIMS ID"
+              />
+            </div>
+          </label>
+          <button className="button button--primary" type="submit">
+            Search
+          </button>
+          {search && (
+            <button
+              className="button button--quiet"
+              type="button"
+              onClick={() => {
+                setDraftSearch('')
+                setSearch(undefined)
+                setOffset(0)
+              }}
+            >
+              Clear
+            </button>
+          )}
+        </form>
+      </section>
+
+      <section className="card table-card">
+        {compounds.isLoading ? (
+          <LoadingState label="Loading compounds…" />
+        ) : compounds.error ? (
+          <ErrorState error={compounds.error} onRetry={compounds.reload} />
+        ) : compounds.data?.items.length ? (
+          <>
+            <div className="table-scroll">
+              <table className="data-table compounds-table">
+                <thead>
+                  <tr>
+                    <th>Structure</th>
+                    <th>Compound</th>
+                    <th>CAS</th>
+                    <th>CIMS ID</th>
+                    <th>Bottles</th>
+                    <th>Structure data</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {compounds.data.items.map((compound) => (
+                    <tr key={compound.cims_id}>
+                      <td>
+                        <CompoundStructure status={compound.structure_status} />
+                      </td>
+                      <td>
+                        <Link
+                          className="compound-title-link"
+                          to={`/compounds/${compound.cims_id}`}
+                        >
+                          {compound.name}
+                        </Link>
+                        {compound.name_prefix && (
+                          <span className="row-note">
+                            Prefix: {compound.name_prefix}
+                          </span>
+                        )}
+                      </td>
+                      <td className="mono">{compound.cas_number || '—'}</td>
+                      <td className="mono">{compound.cims_id}</td>
+                      <td>
+                        <span className="count-chip">
+                          <Beaker size={13} aria-hidden="true" />
+                          {compound.bottle_count}
+                        </span>
+                      </td>
+                      <td>
+                        <StructureBadge status={compound.structure_status} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <Pagination
+              total={compounds.data.total}
+              limit={compounds.data.limit}
+              offset={compounds.data.offset}
+              onChange={setOffset}
+            />
+          </>
+        ) : (
+          <EmptyState title="No compounds matched">
+            Try another CIMS ID, compound name or CAS number.
+          </EmptyState>
+        )}
+      </section>
+    </div>
+  )
+}

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -10,16 +11,26 @@ from sqlalchemy.orm import Session
 from backend.config import ApiSettings
 from backend.inventory import BottleMoveError
 
-from .auth import Principal, get_principal, require_admin, require_reader
+from .auth import (
+    Principal,
+    authenticate_login,
+    get_principal,
+    require_admin,
+    require_reader,
+)
 from .dependencies import get_session
 from .schemas import (
     BottleEventRead,
+    BottleFilterOptionsRead,
     BottleMoveResponse,
     BottleRead,
     CompoundRead,
+    DataQualityRead,
     HealthResponse,
     LocationRead,
     LocationTypeRead,
+    LoginRequest,
+    LoginResponse,
     MoveBottleRequest,
     Page,
     PrincipalResponse,
@@ -30,6 +41,8 @@ from .services import (
     ResourceNotFoundError,
     get_bottle,
     get_compound,
+    get_bottle_filter_options,
+    get_data_quality,
     list_bottle_events,
     list_bottles,
     list_compounds,
@@ -44,6 +57,34 @@ from .services import (
 router = APIRouter(prefix="/api")
 Limit = Annotated[int, Query(ge=1, le=200)]
 Offset = Annotated[int, Query(ge=0)]
+
+
+@router.post("/login", response_model=LoginResponse)
+def login(
+    request: LoginRequest,
+    app_request: Request,
+) -> LoginResponse:
+    settings: ApiSettings = app_request.app.state.settings
+    if not settings.login_credentials:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Username/password login is not configured.",
+        )
+    credential = authenticate_login(
+        request.username,
+        request.password,
+        settings.login_credentials,
+    )
+    if credential is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid username or password.",
+        )
+    return LoginResponse(
+        access_token=credential.api_credential.token,
+        user_code=credential.api_credential.user_code,
+        role=credential.api_credential.role.value,
+    )
 
 
 @router.get("/health", response_model=HealthResponse)
@@ -119,6 +160,14 @@ def compound_bottles(
         session,
         cims_id=cims_id,
         sub_location_id=None,
+        location_id=None,
+        user_code=None,
+        department_id=None,
+        supplier_id=None,
+        unit=None,
+        expiry_from=None,
+        expiry_to=None,
+        unclassified=None,
         location_type=None,
         status_filter=None,
         limit=limit,
@@ -131,6 +180,14 @@ def compound_bottles(
 def bottles(
     cims_id: int | None = None,
     sub_location_id: int | None = None,
+    location_id: int | None = None,
+    user_code: str | None = Query(default=None, max_length=32),
+    department_id: int | None = None,
+    supplier_id: int | None = None,
+    unit: str | None = Query(default=None, max_length=20),
+    expiry_from: date | None = None,
+    expiry_to: date | None = None,
+    unclassified: bool | None = None,
     location_type: str | None = Query(default=None, max_length=48),
     status_filter: Literal[
         "AVAILABLE", "CHECKED_OUT", "DISCARDED", "MISSING"
@@ -144,6 +201,14 @@ def bottles(
         session,
         cims_id=cims_id,
         sub_location_id=sub_location_id,
+        location_id=location_id,
+        user_code=user_code,
+        department_id=department_id,
+        supplier_id=supplier_id,
+        unit=unit,
+        expiry_from=expiry_from,
+        expiry_to=expiry_to,
+        unclassified=unclassified,
         location_type=location_type,
         status_filter=status_filter,
         limit=limit,
@@ -232,6 +297,7 @@ def locations(
 def sub_locations(
     location_id: int | None = None,
     user_code: str | None = None,
+    kind: Literal["ROOM", "STORAGE", "USER"] | None = None,
     bottle_id: str | None = None,
     limit: Limit = 100,
     offset: Offset = 0,
@@ -243,6 +309,7 @@ def sub_locations(
             session,
             location_id=location_id,
             user_code=user_code,
+            kind=kind,
             bottle_id=bottle_id,
             limit=limit,
             offset=offset,
@@ -261,6 +328,25 @@ def location_types(
     _: Principal = Depends(require_reader),
 ) -> list[LocationTypeRead]:
     return list_location_types(session)
+
+
+@router.get(
+    "/bottle-filter-options",
+    response_model=BottleFilterOptionsRead,
+)
+def bottle_filter_options(
+    session: Session = Depends(get_session),
+    _: Principal = Depends(require_reader),
+) -> BottleFilterOptionsRead:
+    return get_bottle_filter_options(session)
+
+
+@router.get("/data-quality", response_model=DataQualityRead)
+def data_quality(
+    session: Session = Depends(get_session),
+    _: Principal = Depends(require_reader),
+) -> DataQualityRead:
+    return get_data_quality(session)
 
 
 @router.get("/users", response_model=Page[UserRead])

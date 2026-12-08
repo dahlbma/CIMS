@@ -6,6 +6,8 @@ from backend.config import ApiSettings, Role, SettingsError
 
 
 def test_reads_json_api_credentials(monkeypatch) -> None:
+    monkeypatch.setenv("CIMS_LOGIN_USER", "")
+    monkeypatch.setenv("CIMS_LOGIN_PASSWORD", "")
     monkeypatch.setenv(
         "CIMS_API_KEYS",
         (
@@ -33,3 +35,23 @@ def test_invalid_api_role_is_configuration_error(monkeypatch) -> None:
 
     with pytest.raises(SettingsError, match="READER or ADMIN"):
         ApiSettings.from_environment()
+
+
+def test_reads_local_username_password_login(monkeypatch) -> None:
+    monkeypatch.delenv("CIMS_API_KEYS", raising=False)
+    monkeypatch.delenv("CIMS_API_KEY", raising=False)
+    monkeypatch.setenv("CIMS_LOGIN_USER", "fixture-user")
+    monkeypatch.setenv("CIMS_LOGIN_PASSWORD", "fixture-password")
+    monkeypatch.setenv("CIMS_LOGIN_USER_CODE", "r-admin")
+    monkeypatch.setenv("CIMS_LOGIN_ROLE", "ADMIN")
+
+    settings = ApiSettings.from_environment()
+
+    assert len(settings.login_credentials) == 1
+    login = settings.login_credentials[0]
+    assert login.username == "fixture-user"
+    assert login.password == "fixture-password"
+    assert login.api_credential.user_code == "r-admin"
+    assert login.api_credential.role == Role.ADMIN
+    assert login.api_credential.token
+    assert login.api_credential in settings.api_credentials

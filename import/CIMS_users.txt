@@ -29,6 +29,7 @@ r7493;Salome Lebeau
 r7559;Chloe Bruel
 r7560;Elisa Brabant
 r7561;Solene Deru
+cims;CIMS User
 
 
 

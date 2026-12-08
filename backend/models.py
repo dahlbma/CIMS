@@ -660,6 +660,54 @@ class Bottle(Base):
     def sub_location_kind(self) -> str:
         return self.sub_location.kind
 
+    @property
+    def sub_location_barcode(self) -> str | None:
+        return self.sub_location.barcode
+
+    @property
+    def sub_location_scanner_label(self) -> str | None:
+        return self.sub_location.scanner_label
+
+    @property
+    def supplier_name(self) -> str | None:
+        return self.supplier.name if self.supplier else None
+
+    @property
+    def location_id(self) -> int | None:
+        return self.sub_location.location_id
+
+    @property
+    def location_name(self) -> str | None:
+        return self.sub_location.location.name
+
+    @property
+    def user_code(self) -> str | None:
+        return self.sub_location.user_code
+
+    @property
+    def source_year(self) -> int | None:
+        return self.inventory_registration.source_year
+
+    @property
+    def source_inventory_id(self) -> int | None:
+        return self.inventory_registration.source_inventory_id
+
+    @property
+    def department_id(self) -> int | None:
+        return self.inventory_registration.department_id
+
+    @property
+    def department_name(self) -> str | None:
+        return self.inventory_registration.department.name
+
+    @property
+    def registration_local_name(self) -> str | None:
+        return self.inventory_registration.local_name
+
+    @property
+    def registration_comment(self) -> str | None:
+        return self.inventory_registration.comment_text
+
 
 class BottleEvent(Base):
     __tablename__ = "bottle_events"

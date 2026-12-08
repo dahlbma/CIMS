@@ -32,6 +32,18 @@ class PrincipalResponse(ApiModel):
     role: Literal["READER", "ADMIN"]
 
 
+class LoginRequest(ApiModel):
+    username: str = Field(min_length=1, max_length=160)
+    password: str = Field(min_length=1, max_length=512)
+
+
+class LoginResponse(ApiModel):
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"
+    user_code: str
+    role: Literal["READER", "ADMIN"]
+
+
 class CompoundRead(ApiModel):
     cims_id: int
     name_prefix: str | None
@@ -42,6 +54,10 @@ class CompoundRead(ApiModel):
     index_number: str | None
     internal_references: str | None
     molecular_weight: Decimal | None
+    bottle_count: int
+    structure_status: Literal[
+        "UNPROCESSED", "VALID", "INVALID", "UNSUPPORTED", "MISSING"
+    ]
     is_active: bool
     created_at: datetime
     updated_at: datetime
@@ -100,6 +116,8 @@ class BottleRead(ApiModel):
     sub_location_id: int
     sub_location_name: str
     sub_location_kind: Literal["ROOM", "STORAGE", "USER"]
+    sub_location_barcode: str | None
+    sub_location_scanner_label: str | None
     location_type: str | None
     quantity_value: Decimal | None
     quantity_unit: str | None
@@ -107,6 +125,7 @@ class BottleRead(ApiModel):
     normalized_quantity_unit: str | None
     item_count: int | None
     supplier_id: int | None
+    supplier_name: str | None
     purchaser_reference: str | None
     article_number: str | None
     concentration: str | None
@@ -122,6 +141,15 @@ class BottleRead(ApiModel):
     is_placeholder_id: bool
     discarded_at: date | None
     discard_reason: str | None
+    location_id: int | None
+    location_name: str | None
+    user_code: str | None
+    source_year: int | None
+    source_inventory_id: int | None
+    department_id: int | None
+    department_name: str | None
+    registration_local_name: str | None
+    registration_comment: str | None
     created_at: datetime
     updated_at: datetime
 
@@ -170,3 +198,42 @@ class BottleMoveResponse(ApiModel):
     previous_location_type: str | None
     new_location_type: str | None
     location_type_was_assigned: bool
+
+
+class DepartmentRead(ApiModel):
+    id: int
+    source_org_id: int | None
+    name: str
+    business_area: str | None
+
+
+class SupplierRead(ApiModel):
+    id: int
+    source_supplier_id: int | None
+    name: str | None
+
+
+class BottleFilterOptionsRead(ApiModel):
+    departments: list[DepartmentRead]
+    suppliers: list[SupplierRead]
+    units: list[str]
+
+
+class DataQualitySummaryRead(ApiModel):
+    missing_barcode: int
+    missing_structure: int
+    no_storage_barcode: int
+    unclassified_location_type: int
+    unresolved_user_aliases: int
+    staged_bottles: int
+
+
+class DataQualityAliasRead(ApiModel):
+    code: str
+    configured_name: str
+    source_names: list[str]
+
+
+class DataQualityRead(ApiModel):
+    summary: DataQualitySummaryRead
+    aliases: list[DataQualityAliasRead]

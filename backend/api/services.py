@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from datetime import date
+from typing import Any
+
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
@@ -8,10 +11,16 @@ from backend.models import (
     Bottle,
     BottleEvent,
     Compound,
+    CompoundStructure,
+    Department,
+    ImportBatch,
+    ImportStagingRow,
+    InventoryRegistration,
     Location,
     LocationType,
     SubLocation,
     SubLocationLocationType,
+    Supplier,
     User,
 )
 
@@ -20,8 +29,14 @@ from .schemas import (
     BottleMoveResponse,
     BottleRead,
     CompoundRead,
+    DataQualityAliasRead,
+    DataQualityRead,
+    DataQualitySummaryRead,
+    DepartmentRead,
+    BottleFilterOptionsRead,
     LocationRead,
     LocationTypeRead,
+    SupplierRead,
     SubLocationRead,
     UserRead,
 )
@@ -51,19 +66,72 @@ def list_compounds(
             )
         )
     total = _count(session, query)
-    rows = session.scalars(
-        query.order_by(Compound.name, Compound.cims_id).limit(limit).offset(
-            offset
+    bottle_counts = (
+        select(
+            Bottle.cims_id.label("cims_id"),
+            func.count().label("bottle_count"),
         )
+        .group_by(Bottle.cims_id)
+        .subquery()
+    )
+    records = session.execute(
+        query.add_columns(
+            func.coalesce(bottle_counts.c.bottle_count, 0).label(
+                "bottle_count"
+            ),
+            CompoundStructure.parse_status,
+        )
+        .outerjoin(
+            bottle_counts,
+            bottle_counts.c.cims_id == Compound.cims_id,
+        )
+        .outerjoin(
+            CompoundStructure,
+            CompoundStructure.cims_id == Compound.cims_id,
+        )
+        .order_by(Compound.name, Compound.cims_id)
+        .limit(limit)
+        .offset(offset)
     ).all()
-    return [CompoundRead.model_validate(row) for row in rows], total
+    return [
+        CompoundRead.model_validate(
+            {
+                **_orm_values(row[0]),
+                "bottle_count": int(row[1]),
+                "structure_status": row[2] or "MISSING",
+            }
+        )
+        for row in records
+    ], total
 
 
 def get_compound(session: Session, cims_id: int) -> CompoundRead:
-    row = session.get(Compound, cims_id)
-    if row is None:
+    record = session.execute(
+        select(
+            Compound,
+            func.count(Bottle.bottle_id),
+            CompoundStructure.parse_status,
+        )
+        .outerjoin(Bottle, Bottle.cims_id == Compound.cims_id)
+        .outerjoin(
+            CompoundStructure,
+            CompoundStructure.cims_id == Compound.cims_id,
+        )
+        .where(Compound.cims_id == cims_id)
+        .group_by(
+            Compound.cims_id,
+            CompoundStructure.parse_status,
+        )
+    ).one_or_none()
+    if record is None:
         raise ResourceNotFoundError(f"Compound {cims_id} was not found.")
-    return CompoundRead.model_validate(row)
+    return CompoundRead.model_validate(
+        {
+            **_orm_values(record[0]),
+            "bottle_count": int(record[1]),
+            "structure_status": record[2] or "MISSING",
+        }
+    )
 
 
 def list_bottles(
@@ -71,6 +139,14 @@ def list_bottles(
     *,
     cims_id: int | None,
     sub_location_id: int | None,
+    location_id: int | None,
+    user_code: str | None,
+    department_id: int | None,
+    supplier_id: int | None,
+    unit: str | None,
+    expiry_from: date | None,
+    expiry_to: date | None,
+    unclassified: bool | None,
     location_type: str | None,
     status_filter: str | None,
     limit: int,
@@ -80,17 +156,56 @@ def list_bottles(
         select(Bottle)
         .options(
             joinedload(Bottle.compound),
-            joinedload(Bottle.sub_location),
+            joinedload(Bottle.sub_location).joinedload(SubLocation.location),
+            joinedload(Bottle.inventory_registration).joinedload(
+                InventoryRegistration.department
+            ),
+            joinedload(Bottle.supplier),
         )
     )
     if cims_id is not None:
         query = query.where(Bottle.cims_id == cims_id)
     if sub_location_id is not None:
         query = query.where(Bottle.sub_location_id == sub_location_id)
+    if any(
+        value is not None
+        for value in (
+            location_id,
+            user_code,
+        )
+    ):
+        query = query.join(
+            SubLocation,
+            SubLocation.id == Bottle.sub_location_id,
+        )
+        if location_id is not None:
+            query = query.where(SubLocation.location_id == location_id)
+        if user_code is not None:
+            query = query.where(SubLocation.user_code == user_code)
+    if department_id is not None:
+        query = query.join(
+            InventoryRegistration,
+            InventoryRegistration.id
+            == Bottle.inventory_registration_id,
+        ).where(
+            InventoryRegistration.department_id == department_id
+        )
     if location_type is not None:
         query = query.where(Bottle.location_type == location_type)
+    if unclassified is True:
+        query = query.where(Bottle.location_type.is_(None))
+    elif unclassified is False:
+        query = query.where(Bottle.location_type.is_not(None))
     if status_filter is not None:
         query = query.where(Bottle.status == status_filter)
+    if supplier_id is not None:
+        query = query.where(Bottle.supplier_id == supplier_id)
+    if unit is not None:
+        query = query.where(Bottle.quantity_unit == unit)
+    if expiry_from is not None:
+        query = query.where(Bottle.expiry_date >= expiry_from)
+    if expiry_to is not None:
+        query = query.where(Bottle.expiry_date <= expiry_to)
     total = _count(session, query)
     rows = session.scalars(
         query.order_by(Bottle.bottle_id).limit(limit).offset(offset)
@@ -104,7 +219,11 @@ def get_bottle(session: Session, bottle_id: str) -> BottleRead:
         .where(Bottle.bottle_id == bottle_id)
         .options(
             joinedload(Bottle.compound),
-            joinedload(Bottle.sub_location),
+            joinedload(Bottle.sub_location).joinedload(SubLocation.location),
+            joinedload(Bottle.inventory_registration).joinedload(
+                InventoryRegistration.department
+            ),
+            joinedload(Bottle.supplier),
         )
     ).unique().first()
     if row is None:
@@ -150,6 +269,7 @@ def list_sub_locations(
     *,
     location_id: int | None,
     user_code: str | None,
+    kind: str | None,
     bottle_id: str | None,
     limit: int,
     offset: int,
@@ -163,6 +283,8 @@ def list_sub_locations(
         query = query.where(SubLocation.location_id == location_id)
     if user_code is not None:
         query = query.where(SubLocation.user_code == user_code)
+    if kind is not None:
+        query = query.where(SubLocation.kind == kind)
     if bottle_id is not None:
         bottle = session.get(Bottle, bottle_id)
         if bottle is None:
@@ -216,6 +338,112 @@ def list_users(
     return [UserRead.model_validate(row) for row in rows], total
 
 
+def get_bottle_filter_options(
+    session: Session,
+) -> BottleFilterOptionsRead:
+    departments = session.scalars(
+        select(Department)
+        .where(Department.is_active.is_(True))
+        .order_by(Department.name, Department.id)
+    ).all()
+    suppliers = session.scalars(
+        select(Supplier)
+        .where(Supplier.is_active.is_(True))
+        .order_by(Supplier.name, Supplier.id)
+    ).all()
+    units = [
+        str(value)
+        for value in session.scalars(
+            select(Bottle.quantity_unit)
+            .where(Bottle.quantity_unit.is_not(None))
+            .group_by(Bottle.quantity_unit)
+            .order_by(Bottle.quantity_unit)
+        ).all()
+    ]
+    return BottleFilterOptionsRead(
+        departments=[
+            DepartmentRead.model_validate(row) for row in departments
+        ],
+        suppliers=[
+            SupplierRead.model_validate(row) for row in suppliers
+        ],
+        units=units,
+    )
+
+
+def get_data_quality(session: Session) -> DataQualityRead:
+    missing_barcode = session.scalar(
+        select(func.count())
+        .select_from(ImportStagingRow)
+        .where(
+            ImportStagingRow.record_kind == "BOTTLE",
+            ImportStagingRow.source_barcode.is_(None),
+            ImportStagingRow.bottle_id.is_(None),
+        )
+    )
+    missing_structure = session.scalar(
+        select(func.count())
+        .select_from(Compound)
+        .outerjoin(
+            CompoundStructure,
+            CompoundStructure.cims_id == Compound.cims_id,
+        )
+        .where(
+            or_(
+                CompoundStructure.cims_id.is_(None),
+                CompoundStructure.parse_status != "VALID",
+            )
+        )
+    )
+    no_storage_barcode = session.scalar(
+        select(func.count())
+        .select_from(SubLocation)
+        .where(
+            SubLocation.kind == "STORAGE",
+            SubLocation.barcode.is_(None),
+        )
+    )
+    unclassified_location_type = session.scalar(
+        select(func.count())
+        .select_from(Bottle)
+        .where(Bottle.location_type.is_(None))
+    )
+    staged_bottles = session.scalar(
+        select(func.count())
+        .select_from(ImportStagingRow)
+        .where(
+            ImportStagingRow.record_kind == "BOTTLE",
+            ImportStagingRow.bottle_id.is_(None),
+        )
+    )
+    latest_batch = session.scalars(
+        select(ImportBatch)
+        .order_by(ImportBatch.id.desc())
+        .limit(1)
+    ).first()
+    aliases = (
+        (latest_batch.summary or {}).get("user_aliases", [])
+        if latest_batch is not None
+        else []
+    )
+    alias_models = [
+        DataQualityAliasRead.model_validate(alias) for alias in aliases
+    ]
+    return DataQualityRead(
+        summary=DataQualitySummaryRead(
+            missing_barcode=int(missing_barcode or 0),
+            missing_structure=int(missing_structure or 0),
+            no_storage_barcode=int(no_storage_barcode or 0),
+            unclassified_location_type=int(
+                unclassified_location_type or 0
+            ),
+            unresolved_user_aliases=len(alias_models),
+            staged_bottles=int(staged_bottles or 0),
+        ),
+        aliases=alias_models,
+    )
+
+
 def move_inventory_bottle(
     session: Session,
     *,
@@ -245,3 +473,10 @@ def _move_with_connection(
 def _count(session: Session, query: Select) -> int:
     count_query = select(func.count()).select_from(query.order_by(None).subquery())
     return int(session.scalar(count_query) or 0)
+
+
+def _orm_values(model: Any) -> dict[str, Any]:
+    return {
+        column.name: getattr(model, column.name)
+        for column in model.__table__.columns
+    }

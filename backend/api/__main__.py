@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 import uvicorn
+from dotenv import load_dotenv
 
 
 def main() -> None:
+    load_dotenv(Path(__file__).resolve().parents[2] / ".env")
     uvicorn.run(
         "backend.api.app:app",
         host=os.environ.get("CIMS_API_HOST", "127.0.0.1"),

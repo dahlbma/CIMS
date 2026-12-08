@@ -1,0 +1,136 @@
+import { ArrowLeft, Boxes, Dna, ExternalLink } from 'lucide-react'
+import { useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import { api } from '../api/client'
+import { StructureBadge } from '../components/Badges'
+import { BottleTable } from '../components/BottleTable'
+import { CompoundStructure } from '../components/CompoundStructure'
+import { PageHeader } from '../components/PageHeader'
+import { Pagination } from '../components/Pagination'
+import { EmptyState, ErrorState, LoadingState } from '../components/States'
+import { useResource } from '../hooks/useResource'
+
+export function CompoundDetailPage() {
+  const cimsId = Number(useParams<{ cimsId: string }>().cimsId)
+  const [offset, setOffset] = useState(0)
+  const compound = useResource(() => api.compound(cimsId), [cimsId])
+  const bottles = useResource(
+    () => api.compoundBottles(cimsId, 50, offset),
+    [cimsId, offset],
+  )
+
+  if (!Number.isInteger(cimsId) || cimsId <= 0) {
+    return <ErrorState error={new Error('The CIMS ID in this URL is invalid.')} />
+  }
+  if (compound.isLoading) return <LoadingState label="Loading compound…" />
+  if (compound.error) {
+    return <ErrorState error={compound.error} onRetry={compound.reload} />
+  }
+  if (!compound.data) return null
+
+  return (
+    <div className="page-stack">
+      <Link className="back-link" to="/compounds">
+        <ArrowLeft size={16} />
+        All compounds
+      </Link>
+      <PageHeader
+        eyebrow={`CIMS ${compound.data.cims_id}`}
+        title={compound.data.name}
+        description={
+          compound.data.cas_number
+            ? `CAS ${compound.data.cas_number}`
+            : 'No CAS number recorded'
+        }
+        actions={
+          <StructureBadge status={compound.data.structure_status} />
+        }
+      />
+
+      <section className="compound-overview">
+        <div className="card structure-card">
+          <CompoundStructure
+            status={compound.data.structure_status}
+            size="large"
+          />
+        </div>
+        <div className="card detail-card">
+          <div className="detail-card__heading">
+            <Dna size={20} />
+            <h2>Catalogue record</h2>
+          </div>
+          <dl className="detail-grid">
+            <div>
+              <dt>Name prefix</dt>
+              <dd>{compound.data.name_prefix || '—'}</dd>
+            </div>
+            <div>
+              <dt>CAS</dt>
+              <dd>{compound.data.cas_number || '—'}</dd>
+            </div>
+            <div>
+              <dt>EC / EG</dt>
+              <dd>{compound.data.ec_number || '—'}</dd>
+            </div>
+            <div>
+              <dt>REACH</dt>
+              <dd>{compound.data.reach_number || '—'}</dd>
+            </div>
+            <div>
+              <dt>Index number</dt>
+              <dd>{compound.data.index_number || '—'}</dd>
+            </div>
+            <div>
+              <dt>Molecular weight</dt>
+              <dd>{compound.data.molecular_weight || '—'}</dd>
+            </div>
+          </dl>
+          {compound.data.internal_references && (
+            <div className="detail-note">
+              <span>Internal references</span>
+              <p>{compound.data.internal_references}</p>
+            </div>
+          )}
+        </div>
+      </section>
+
+      <section className="card table-card">
+        <div className="card-section-heading">
+          <div>
+            <span className="eyebrow">Physical inventory</span>
+            <h2>Bottles for this compound</h2>
+          </div>
+          <span className="metric-inline">
+            <Boxes size={17} />
+            {compound.data.bottle_count.toLocaleString()} bottles
+          </span>
+        </div>
+        {bottles.isLoading ? (
+          <LoadingState label="Loading bottles…" />
+        ) : bottles.error ? (
+          <ErrorState error={bottles.error} onRetry={bottles.reload} />
+        ) : bottles.data?.items.length ? (
+          <>
+            <BottleTable bottles={bottles.data.items} showCompound={false} />
+            <Pagination
+              total={bottles.data.total}
+              limit={bottles.data.limit}
+              offset={bottles.data.offset}
+              onChange={setOffset}
+            />
+          </>
+        ) : (
+          <EmptyState title="No bottles found">
+            This compound is in the catalogue but has no live bottles.
+          </EmptyState>
+        )}
+      </section>
+
+      <div className="page-footnote">
+        <ExternalLink size={14} aria-hidden="true" />
+        Structure previews will appear after chemistry supplementation is
+        imported in a later phase.
+      </div>
+    </div>
+  )
+}

@@ -38,7 +38,7 @@ Use the CSV as the authoritative current migration inventory. Join the workbook 
 
 ### 1.3 User file
 
-`import/CIMS_users.txt` supplies 31 well-formed semicolon-separated `user_code;display_name` pairs:
+`import/CIMS_users.txt` supplies 32 well-formed semicolon-separated `user_code;display_name` pairs. Of these, 31 are inventory identities and one (`cims`) is the local application account:
 
 - `r1706 Klingegård, Fredrik` and `r7135 Ranty, Emma` are added from the personal-room destinations.
 - Missing temporary-user codes are added with the exact source text after `Temporary users|`: `r7492 Florian Bonder`, `r7493 Salome Lebeau`, `r7559 Chloe Bruel`, `r7560 Elisa Brabant`, and `r7561 Solene Deru`.
@@ -287,6 +287,17 @@ No domain table is partially committed on a failed row batch. A warning may be c
 4. "List all bottles" view with filters for compound, location, sub-location, user, status, location type, department, supplier, unit and expiry.
 5. Bottle detail with source registration and event history.
 6. Visible data-quality states for missing barcode, missing structure, no storage barcode, unclassified location type and unresolved user aliases.
+
+**Phase 3 implementation status (2026-12-08):**
+
+- Desktop-only Vite React/TypeScript application in `frontend/`.
+- Username/password login exchanges local `.env` credentials for an in-memory API session token.
+- Compound search/list, bottle count and structure-quality state are server-paged.
+- Compound detail shows catalogue metadata and all live bottles with pagination.
+- Bottle list supports compound, room, sub-location, user, status, location type, department, supplier, unit and expiry filters.
+- Bottle detail shows source registration, supplier, quantity, comments, destination context and complete event history.
+- Data-quality dashboard reports missing barcode, missing structure, missing storage barcode, NULL location type, staged rows and unresolved user aliases.
+- Frontend build, lint and focused React tests validate the implementation.
 
 ### Phase 4 - inventory operations
 
