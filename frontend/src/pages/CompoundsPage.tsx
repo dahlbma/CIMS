@@ -89,7 +89,10 @@ export function CompoundsPage() {
                   {compounds.data.items.map((compound) => (
                     <tr key={compound.cims_id}>
                       <td>
-                        <CompoundStructure status={compound.structure_status} />
+                        <CompoundStructure
+                          cimsId={compound.cims_id}
+                          status={compound.structure_status}
+                        />
                       </td>
                       <td>
                         <Link

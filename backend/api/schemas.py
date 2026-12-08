@@ -58,6 +58,11 @@ class CompoundRead(ApiModel):
     structure_status: Literal[
         "UNPROCESSED", "VALID", "INVALID", "UNSUPPORTED", "MISSING"
     ]
+    source_smiles: str | None
+    canonical_smiles: str | None
+    inchikey: str | None
+    structure_parse_error: str | None
+    structure_image_url: str | None
     is_active: bool
     created_at: datetime
     updated_at: datetime

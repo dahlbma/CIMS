@@ -10,9 +10,11 @@ requires-python = ">=3.10"
 dependencies = [
     "alembic>=1.13,<2",
     "fastapi>=0.115,<1",
+    "openpyxl>=3.1,<4",
     "PyMySQL>=1.1,<2",
     "pydantic>=2.8,<3",
     "python-dotenv>=1,<2",
+    "rdkit>=2024.9,<2027",
     "SQLAlchemy>=2.0,<3",
     "uvicorn>=0.30,<1",
 ]
@@ -25,6 +27,7 @@ test = [
 
 [project.scripts]
 cims-api = "backend.api.__main__:main"
+cims-chemistry-import = "backend.chemistry.cli:main"
 cims-import = "backend.importer.cli:main"
 
 [tool.setuptools.packages.find]

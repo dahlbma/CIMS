@@ -7,6 +7,7 @@ from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from backend.inventory import BottleMoveResult, move_bottle
+from backend.chemistry.render import render_structure_svg
 from backend.models import (
     Bottle,
     BottleEvent,
@@ -80,6 +81,10 @@ def list_compounds(
                 "bottle_count"
             ),
             CompoundStructure.parse_status,
+            CompoundStructure.source_smiles,
+            CompoundStructure.canonical_smiles,
+            CompoundStructure.inchikey,
+            CompoundStructure.parse_error,
         )
         .outerjoin(
             bottle_counts,
@@ -99,6 +104,15 @@ def list_compounds(
                 **_orm_values(row[0]),
                 "bottle_count": int(row[1]),
                 "structure_status": row[2] or "MISSING",
+                "source_smiles": row[3],
+                "canonical_smiles": row[4],
+                "inchikey": row[5],
+                "structure_parse_error": row[6],
+                "structure_image_url": (
+                    f"/api/compounds/{row[0].cims_id}/structure.svg"
+                    if row[2] == "VALID"
+                    else None
+                ),
             }
         )
         for row in records
@@ -107,30 +121,72 @@ def list_compounds(
 
 def get_compound(session: Session, cims_id: int) -> CompoundRead:
     record = session.execute(
-        select(
-            Compound,
-            func.count(Bottle.bottle_id),
-            CompoundStructure.parse_status,
-        )
-        .outerjoin(Bottle, Bottle.cims_id == Compound.cims_id)
+        select(Compound, CompoundStructure)
         .outerjoin(
             CompoundStructure,
             CompoundStructure.cims_id == Compound.cims_id,
         )
         .where(Compound.cims_id == cims_id)
-        .group_by(
-            Compound.cims_id,
-            CompoundStructure.parse_status,
-        )
     ).one_or_none()
     if record is None:
         raise ResourceNotFoundError(f"Compound {cims_id} was not found.")
+    structure = record[1]
+    bottle_count = session.scalar(
+        select(func.count())
+        .select_from(Bottle)
+        .where(Bottle.cims_id == cims_id)
+    )
     return CompoundRead.model_validate(
         {
             **_orm_values(record[0]),
-            "bottle_count": int(record[1]),
-            "structure_status": record[2] or "MISSING",
+            "bottle_count": int(bottle_count or 0),
+            "structure_status": (
+                structure.parse_status if structure is not None else "MISSING"
+            ),
+            "source_smiles": (
+                structure.source_smiles if structure is not None else None
+            ),
+            "canonical_smiles": (
+                structure.canonical_smiles
+                if structure is not None
+                else None
+            ),
+            "inchikey": (
+                structure.inchikey if structure is not None else None
+            ),
+            "structure_parse_error": (
+                structure.parse_error if structure is not None else None
+            ),
+            "structure_image_url": (
+                f"/api/compounds/{cims_id}/structure.svg"
+                if structure is not None
+                and structure.parse_status == "VALID"
+                else None
+            ),
         }
+    )
+
+
+def get_compound_structure_svg(
+    session: Session,
+    *,
+    cims_id: int,
+    width: int,
+    height: int,
+) -> str:
+    structure = session.get(CompoundStructure, cims_id)
+    if (
+        structure is None
+        or structure.parse_status != "VALID"
+        or not structure.canonical_smiles
+    ):
+        raise ResourceNotFoundError(
+            f"Compound {cims_id} has no renderable structure."
+        )
+    return render_structure_svg(
+        structure.canonical_smiles,
+        width=width,
+        height=height,
     )
 
 
@@ -418,6 +474,7 @@ def get_data_quality(session: Session) -> DataQualityRead:
     )
     latest_batch = session.scalars(
         select(ImportBatch)
+        .where(ImportBatch.source_file_type == "CSV")
         .order_by(ImportBatch.id.desc())
         .limit(1)
     ).first()

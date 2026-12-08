@@ -50,6 +50,7 @@ export function CompoundDetailPage() {
       <section className="compound-overview">
         <div className="card structure-card">
           <CompoundStructure
+            cimsId={compound.data.cims_id}
             status={compound.data.structure_status}
             size="large"
           />
@@ -91,6 +92,28 @@ export function CompoundDetailPage() {
               <p>{compound.data.internal_references}</p>
             </div>
           )}
+          <div className="smiles-panels">
+            <div>
+              <span>Source SMILES</span>
+              <code>{compound.data.source_smiles || 'Not supplied'}</code>
+            </div>
+            <div>
+              <span>Canonical SMILES</span>
+              <code>{compound.data.canonical_smiles || 'Not available'}</code>
+            </div>
+            {compound.data.inchikey && (
+              <div>
+                <span>InChIKey</span>
+                <code>{compound.data.inchikey}</code>
+              </div>
+            )}
+          </div>
+          {compound.data.structure_parse_error && (
+            <div className="detail-note detail-note--danger">
+              <span>Structure note</span>
+              <p>{compound.data.structure_parse_error}</p>
+            </div>
+          )}
         </div>
       </section>
 
@@ -128,8 +151,7 @@ export function CompoundDetailPage() {
 
       <div className="page-footnote">
         <ExternalLink size={14} aria-hidden="true" />
-        Structure previews will appear after chemistry supplementation is
-        imported in a later phase.
+        Structure images are generated from the imported canonical SMILES.
       </div>
     </div>
   )

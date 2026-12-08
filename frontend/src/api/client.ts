@@ -81,6 +81,25 @@ async function request<T>(
   return (await response.json()) as T
 }
 
+export async function structureImageBlob(
+  cimsId: number,
+  width: number,
+  height: number,
+): Promise<Blob> {
+  const token = getStoredToken()
+  const url = `${apiBaseUrl}/compounds/${cimsId}/structure.svg?width=${width}&height=${height}`
+  const response = await fetch(url, {
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+  })
+  if (!response.ok) {
+    throw new ApiError(
+      response.status,
+      `Unable to load structure image for CIMS ${cimsId}.`,
+    )
+  }
+  return response.blob()
+}
+
 function withPage(
   path: string,
   limit: number,
@@ -135,6 +154,8 @@ export const api = {
   compound(cimsId: number) {
     return request<Compound>(`/compounds/${cimsId}`)
   },
+
+  structureImage: structureImageBlob,
 
   compoundBottles(cimsId: number, limit = 100, offset = 0) {
     return request<Page<Bottle>>(

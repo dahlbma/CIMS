@@ -39,6 +39,19 @@ Moving it to a multi-type destination requires an explicit valid type.
 .venv/bin/cims-import validate
 ```
 
+Chemistry supplementation is imported separately from the historical
+workbook and never creates inventory bottles:
+
+```bash
+.venv/bin/cims-chemistry-import validate
+.venv/bin/cims-chemistry-import import --commit --mysql-login-path=cims
+```
+
+The chemistry importer stores the exact workbook SMILES, canonical RDKit
+SMILES, InChI, InChIKey, Morgan fingerprint, molecular weight and EC number.
+Invalid source structures and rows without SMILES remain visible as
+`INVALID`/`UNSUPPORTED`; they do not block valid structures.
+
 The command reports row, bottle, warning, new-user, alias, and classification
 counts without connecting to MySQL. Validation accepts the exact 48-header
 contract and preserves all source values in the staging payload. During
@@ -132,7 +145,9 @@ when the API runs on another port.
 
 The desktop UI provides compound and bottle search, detail pages, server-side
 bottle filters, event history, expiry/source-registration context, and a data
-quality dashboard. Build and test commands are:
+quality dashboard. Compound lists show structure thumbnails; detail pages show
+the source SMILES, canonical SMILES, InChIKey and a larger structure image.
+Build and test commands are:
 
 ```bash
 cd frontend

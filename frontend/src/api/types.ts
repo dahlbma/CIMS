@@ -36,6 +36,11 @@ export type Compound = {
   molecular_weight: string | null
   bottle_count: number
   structure_status: StructureStatus
+  source_smiles: string | null
+  canonical_smiles: string | null
+  inchikey: string | null
+  structure_parse_error: string | null
+  structure_image_url: string | null
   is_active: boolean
   created_at: string
   updated_at: string

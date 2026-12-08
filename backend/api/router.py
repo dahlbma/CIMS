@@ -4,6 +4,7 @@ from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import Response
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -41,6 +42,7 @@ from .services import (
     ResourceNotFoundError,
     get_bottle,
     get_compound,
+    get_compound_structure_svg,
     get_bottle_filter_options,
     get_data_quality,
     list_bottle_events,
@@ -142,6 +144,40 @@ def compound(
     _: Principal = Depends(require_reader),
 ) -> CompoundRead:
     return _not_found_to_404(get_compound, session, cims_id)
+
+
+@router.get(
+    "/compounds/{cims_id}/structure.svg",
+    response_class=Response,
+    responses={200: {"content": {"image/svg+xml": {}}}},
+)
+def compound_structure_image(
+    cims_id: int,
+    width: int = Query(default=320, ge=80, le=1200),
+    height: int = Query(default=220, ge=60, le=800),
+    session: Session = Depends(get_session),
+    _: Principal = Depends(require_reader),
+) -> Response:
+    try:
+        image = get_compound_structure_svg(
+            session,
+            cims_id=cims_id,
+            width=width,
+            height=height,
+        )
+    except ResourceNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    return Response(
+        image,
+        media_type="image/svg+xml",
+        headers={
+            "Cache-Control": "private, max-age=3600",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.get(

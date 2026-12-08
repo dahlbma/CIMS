@@ -1,0 +1,26 @@
+from __future__ import annotations
+
+EXPECTED_HEADERS = (
+    "Produkt",
+    "CAS",
+    "EG-nummer",
+    "Streckkod",
+    "Molekylvikt",
+    "Typ",
+    "Mängd",
+    "Enhet",
+    "Byggnad",
+    "Våning",
+    "Rum",
+    "Lagring",
+    "Avdelning",
+    "Kommentar",
+    "Beställare",
+    "Bäst före",
+    "Batch",
+    "Artikel",
+    "Kvalitet",
+    "Koncentration",
+    "KLARA id",
+    "Smiles",
+)

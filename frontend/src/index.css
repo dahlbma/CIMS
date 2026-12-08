@@ -752,6 +752,13 @@ select:focus {
   background: #f0f8f6;
 }
 
+.structure-preview__image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
 .state-panel {
   display: flex;
   min-height: 220px;
@@ -974,6 +981,39 @@ select:focus {
   color: #46575f;
   font-size: 12px;
   line-height: 1.5;
+}
+
+.smiles-panels {
+  display: grid;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.smiles-panels > div {
+  min-width: 0;
+  padding: 12px 13px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-soft);
+}
+
+.smiles-panels span {
+  display: block;
+  margin-bottom: 7px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.smiles-panels code {
+  display: block;
+  color: #334850;
+  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+  font-size: 11px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 
 .metric-inline {

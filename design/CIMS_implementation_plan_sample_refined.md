@@ -312,6 +312,17 @@ No domain table is partially committed on a failed row batch. A warning may be c
 
 ### Phase 5 - structure editor and search
 
+The chemistry-only portion is implemented ahead of this phase:
+
+- `KLARA_2026-11-24_1023.xlsx` is imported as a supplement keyed by
+  `Klaraid`; it never creates inventory bottles.
+- Exact source SMILES, canonical RDKit SMILES, InChI, InChIKey, Morgan
+  fingerprint, molecular weight and EG/EC number are stored.
+- The UI displays source/canonical SMILES and authenticated SVG structure
+  images in compound list/detail views.
+- Structure search, editing and similarity/substructure features remain
+  intentionally unimplemented.
+
 1. Add a structure editor to create/edit workflows.
 2. Parse and standardize with RDKit in the FastAPI service.
 3. Store the exact source SMILES separately from canonical SMILES, InChIKey and fingerprints.

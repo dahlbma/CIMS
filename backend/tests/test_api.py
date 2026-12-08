@@ -18,6 +18,7 @@ from backend.models import (
     Base,
     Bottle,
     Compound,
+    CompoundStructure,
     Department,
     InventoryRegistration,
     Location,
@@ -100,6 +101,14 @@ def client() -> Iterator[TestClient]:
             name="Test compound",
             cas_number="100-00-0",
         )
+        structure = CompoundStructure(
+            cims_id=500,
+            source_smiles="CCO",
+            canonical_smiles="CCO",
+            inchi="InChI=1S/C2H6O/c1-2-3/h3H,2H2,1H3",
+            inchikey="LFQSCWFLJHTTHZ-UHFFFAOYSA-N",
+            parse_status="VALID",
+        )
         registration = InventoryRegistration(
             source_year=2026,
             source_inventory_id=1001,
@@ -136,6 +145,7 @@ def client() -> Iterator[TestClient]:
                 fridge,
                 user_destination,
                 compound,
+                structure,
                 registration,
                 bottle,
             ]
@@ -246,7 +256,13 @@ def test_reader_can_page_compounds_and_bottles(client: TestClient) -> None:
     assert compounds.json()["total"] == 1
     assert compounds.json()["items"][0]["cims_id"] == 500
     assert compounds.json()["items"][0]["bottle_count"] == 1
-    assert compounds.json()["items"][0]["structure_status"] == "MISSING"
+    assert compounds.json()["items"][0]["structure_status"] == "VALID"
+    assert compounds.json()["items"][0]["source_smiles"] == "CCO"
+    assert compounds.json()["items"][0]["canonical_smiles"] == "CCO"
+    assert (
+        compounds.json()["items"][0]["structure_image_url"]
+        == "/api/compounds/500/structure.svg"
+    )
     assert bottles.status_code == 200
     assert bottles.json()["items"][0]["bottle_id"] == "B500"
     assert bottles.json()["items"][0]["location_type"] is None
@@ -266,7 +282,7 @@ def test_phase3_filter_options_and_data_quality(
     assert quality.status_code == 200
     assert quality.json()["summary"] == {
         "missing_barcode": 0,
-        "missing_structure": 1,
+        "missing_structure": 0,
         "no_storage_barcode": 0,
         "unclassified_location_type": 1,
         "unresolved_user_aliases": 0,
@@ -332,3 +348,30 @@ def test_admin_moves_and_classifies_bottle_atomically(
     assert events.json()["total"] == 1
     assert events.json()["items"][0]["previous_location_type"] is None
     assert events.json()["items"][0]["new_location_type"] == "FRIDGE"
+
+
+def test_structure_image_endpoint_requires_auth_and_returns_svg(
+    client: TestClient,
+) -> None:
+    assert client.get("/api/compounds/500/structure.svg").status_code == 401
+
+    response = client.get(
+        "/api/compounds/500/structure.svg?width=320&height=220",
+        headers={"Authorization": "Bearer reader-token"},
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("image/svg+xml")
+    assert "<svg" in response.text
+    assert response.headers["cache-control"] == "private, max-age=3600"
+
+
+def test_missing_structure_image_returns_not_found(
+    client: TestClient,
+) -> None:
+    response = client.get(
+        "/api/compounds/501/structure.svg",
+        headers={"Authorization": "Bearer reader-token"},
+    )
+
+    assert response.status_code == 404
