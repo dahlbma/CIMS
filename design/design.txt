@@ -11,6 +11,7 @@ The frontend should be a React web interface with these features:
 - Checkout chemical to a user, checkin chemical to the a location
 - Discard a bottle (don't delete it from the database, mark it as Discarded)
 - Register a new bottle, with Structure
+- Bottles can only be placed in sub_locations that has the same location_type as the bottle and of course all bottle can be placed at any user.
 
 
 Tools:
