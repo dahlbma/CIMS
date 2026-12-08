@@ -38,13 +38,13 @@ Use the CSV as the authoritative current migration inventory. Join the workbook 
 
 ### 1.3 User file
 
-`import/CIMS_users.txt` supplies 24 well-formed semicolon-separated `user_code;display_name` pairs. The CSV is more authoritative for personal-location codes in this snapshot:
+`import/CIMS_users.txt` supplies 31 well-formed semicolon-separated `user_code;display_name` pairs:
 
-- `Klingegård, Fredrik` has `RoomBarcodeId='r1706'`, but is absent from the user file.
-- `Ranty, Emma` has `RoomBarcodeId='r7135'`, but is absent from the user file.
-- The CSV's `Scobie, Martin` corresponds to `r1719 Scobie` in the user file.
+- `r1706 Klingegård, Fredrik` and `r7135 Ranty, Emma` are added from the personal-room destinations.
+- Missing temporary-user codes are added with the exact source text after `Temporary users|`: `r7492 Florian Bonder`, `r7493 Salome Lebeau`, `r7559 Chloe Bruel`, `r7560 Elisa Brabant`, and `r7561 Solene Deru`.
+- Temporary-user names use the exact text after `Temporary users|`, including `r7480 Rahul Upadhyay`, `r7565 Sanchali Gadade`, and `r7567 Oliver Fuller`. The CSV's `Scobie, Martin` remains an alias for the configured `r1719 Scobie`.
 
-The importer creates user-sub-location candidates from the 16 personal `Room` destinations and from the nine `Temporary users|...` storage records whose `StorageBarcodeId` is a confirmed user code. It reports aliases/new users for confirmation rather than silently treating every `r...` barcode as a person. `On top of locker chem store` remains a room even though its floor is `Users CIMS`; its `r1700` barcode is a room barcode. Temporary-user storage records are merged into `USER` sub-locations rather than duplicated as both storage and user records.
+The importer creates user-sub-location candidates from the 16 personal `Room` destinations and from the nine `Temporary users|...` storage records whose `StorageBarcodeId` is a confirmed user code. It does not silently treat every `r...` barcode as a person. `On top of locker chem store` remains a room even though its floor is `Users CIMS`; its `r1700` barcode is a room barcode. Temporary-user storage records are merged into `USER` sub-locations rather than duplicated as both storage and user records.
 
 ## 2. Core modelling decisions
 
@@ -113,7 +113,7 @@ Every bottle references one current `sub_location_id`; the parent `locations` ro
 
 The importer and FastAPI service must enforce this rule for registration, import commit, checkout, check-in, and every move. MySQL cannot express this cross-table predicate with an ordinary check constraint, so the write service is authoritative and defensive database triggers should reject invalid bottle inserts/updates and destination type changes while incompatible bottles remain. UI filtering is convenience only and never a substitute for server validation.
 
-Personal CSV room destinations are materialized as `USER` sub-locations under the logical `Users CIMS` location. `Temporary users|...` storage destinations are materialized as `USER` sub-locations under their real physical room, with both `source_storage_id` and the user-code barcode retained. Other physical `Storage` destinations are `STORAGE` sub-locations. A missing storage barcode is allowed; `source_storage_id` remains the stable import key.
+Personal CSV room destinations are materialized as `USER` sub-locations under the logical `Users CIMS` location. `Temporary users|...` storage destinations are materialized as `USER` sub-locations under their real physical room, with the literal prefix removed from the display name, and with both `source_storage_id` and the user-code barcode retained. Other physical `Storage` destinations are `STORAGE` sub-locations. A missing storage barcode is allowed; `source_storage_id` remains the stable import key, and the scanner/API display label is `Storageid` while `barcode` is NULL.
 
 During the initial migration, every populated barcoded bottle `Egenskap` maps directly to that bottle's non-NULL `location_type`. A physical source destination receives a `sub_location_location_types` entry for every distinct mapped type used by materialized bottles there, so a destination can validly contain several bottle classifications.
 
@@ -157,8 +157,8 @@ In the current file, 22,147 bottle rows map explicitly to one of the 12 values. 
 - A move to a physical sub-location is accepted only when that destination has an accepted-type entry matching the bottle's `location_type`; moving or checking out to any `USER` is allowed regardless of the bottle's type.
 - The `INFERRED_FROM_SUB_LOCATION` classification is used only during the initial import. A normal checkout, check-in, or move never changes a bottle's `location_type`.
 - The placement rule is independent of status: `AVAILABLE`, `DISCARDED`, and `MISSING` do not bypass compatibility when a placement is created or changed.
-- `Discarded` is imported as `DISCARDED` with its source date. A normal UI discard action requires a reason and never deletes the bottle.
-- `Kasserad` is applied at `inventory_registrations` level as the whole registration's closure date. If it also implies all linked bottles are discarded, the importer creates corresponding bottle/audit state during a reviewed migration step.
+- `Discarded` or non-NULL `kasserad` imports the linked bottle as `DISCARDED`. The bottle discard date uses `Discarded` when present and otherwise `kasserad`; the source date and reason are retained.
+- `Kasserad` is also applied to `inventory_registrations.discarded_at` as the whole registration's closure date. A barcode-less source row remains in staging, but carries the registration and transaction discard metadata for later materialization.
 - `DISCARDED` and `MISSING` bottles keep their last sub-location.
 - Registration, moves, checkout, check-in, discard, restore, barcode replacement, classification, comment and quantity changes append `bottle_events` in the same transaction. Classification events retain the previous and new lookup code.
 - The normal application never physically deletes compounds, bottles, users, locations, sub-locations or events; inactive records remain auditable.
@@ -197,7 +197,7 @@ In the current file, 22,147 bottle rows map explicitly to one of the 12 values. 
 | `Egetnamn` | `inventory_registrations.local_name` | registration-local display name |
 | `cas` | `compound.cas_number` | trim the CSV protection apostrophe before normalization; retain raw value in staging |
 | `Reach`, `indexnr`, `Internnummer` | `compound` | regulatory/local reference metadata |
-| `kasserad` | `inventory_registrations.discarded_at` | date applies to the whole product registration |
+| `kasserad` | `inventory_registrations.discarded_at`, linked `bottles.status`/`discarded_at` | closes the registration and marks its linked materialized bottles `DISCARDED`; `Discarded` takes date precedence when both are populated |
 | `transtyp` | bottle creation/classification | `Inventering`/`Inköp` create bottles; the other three types do not |
 | `transid` | `bottles.source_transaction_id` | source/current-year metadata, not permanent bottle identity |
 | `Barcode` | `bottles.bottle_id` | stable bottle key; missing means the row remains staged with candidate `TMP-{transid}` |
@@ -211,7 +211,7 @@ In the current file, 22,147 bottle rows map explicitly to one of the 12 values. 
 | `pack_size`, `pack_unit` | `bottles.package_size`, `package_unit` | preserve source values without guessing numeric/unit semantics; currently blank |
 | `quality` | `bottles.quality` | preserve source text; currently blank |
 | `batch` | `bottles.batch_number` | preserve user-entered reference |
-| `bastfore` | `bottles.expiry_raw`/`expiry_date` | `0` -> raw value retained and parsed date stays NULL until confirmed |
+| `bastfore` | `bottles.expiry_raw`/`expiry_date` | `0` means no expiry date: preserve raw `0`, store parsed `expiry_date` as NULL |
 | `Fritext` | `bottles.free_text` | transaction-level text |
 | `Discarded` | `bottles.discarded_at` and status | import as `DISCARDED`; never delete |
 | `Importland` | `bottles.import_country` | preserve raw country |
@@ -221,18 +221,18 @@ Every one of the 48 CSV columns is also preserved in `import_staging_rows.raw_ro
 
 ## 5. Import pipeline
 
-### Phase 0 - resolve the remaining source contract
+### Phase 0 - resolved source contract
 
-Before the first production import:
+Resolved for the 2026 production import:
 
-1. Confirm that `bastfore='0'` means "not specified/no expiry date".
-2. Confirm whether a non-NULL `kasserad` on a registration should force all linked transactions to `DISCARDED`; it currently appears without `Discarded` on 52 rows, predominantly placement-only rows.
-3. Confirm user additions/aliases for `r1706 Klingegård, Fredrik`, `r7135 Ranty, Emma`, `r1719 Scobie/Scobie, Martin`, and the nine `Temporary users|...` storage codes.
-4. Confirm how the eight storage IDs without `StorageBarcodeId` should be labelled in the scanner UI. Use `Storageid` until then.
-5. Implement the approved migration rule for blank `Egenskap`: when a physical current sub-location has exactly one mapped populated type, copy that type to blank bottle rows, preserve the raw blank, and report the inferred provenance. This resolves 308 source rows: 281 materialize and 27 await barcodes in staging. It is not applied to `USER` destinations or normal runtime moves.
-6. Import the 382 barcoded bottles whose type remains blank with NULL `location_type`. Keep the other 40 blank-type rows in staging because their source barcode is also missing.
+1. `bastfore='0'` means that the bottle has no expiry date. Preserve `0` in `expiry_raw` and store NULL in `expiry_date`.
+2. A non-NULL `kasserad` closes the annual registration and marks every linked materialized bottle `DISCARDED`. The bottle's `Discarded` date wins when both source fields are populated; otherwise use `kasserad`.
+3. Add or normalize CSV-derived users in `import/CIMS_users.txt`. The confirmed additions are `r1706 Klingegård, Fredrik`, `r7135 Ranty, Emma`, `r7492 Florian Bonder`, `r7493 Salome Lebeau`, `r7559 Chloe Bruel`, `r7560 Elisa Brabant`, and `r7561 Solene Deru`. Every temporary-user name is the exact text after `Temporary users|`; existing `r1719 Scobie` remains the intentional alias for `Scobie, Martin`.
+4. Scanner/API display for a storage destination without `StorageBarcodeId` uses `Storageid` as its scan label until a final UI convention is chosen. Keep the original storage name and NULL barcode unchanged.
+5. For blank `Egenskap` at a physical current sub-location with exactly one mapped populated type, copy that type to blank bottle rows, preserve the raw blank, and report `INFERRED_FROM_SUB_LOCATION`. This resolves 308 source rows: 281 materialize and 27 await barcodes in staging. It is not applied to `USER` destinations or normal runtime moves.
+6. Import the 382 barcoded bottles whose type remains blank with NULL `location_type`. Keep the other 40 blank-type rows staged because their source barcode is missing.
 7. Preserve all populated per-bottle types at the 73 multi-type `Storageid` values and two multi-type direct-room `Roomid` values. These destinations receive multiple accepted-type rows; do not change or consolidate the source bottle classifications.
-8. Confirm that the CSV is the inventory authority and the workbook is chemistry supplementation only.
+8. The CSV is the inventory authority. The older workbook is chemistry supplementation only and must not create or replace current inventory bottles.
 
 ### Phase 1 - database and FastAPI foundation
 
@@ -245,6 +245,15 @@ Before the first production import:
 7. Run compound/bottle mutations under row locks (`SELECT ... FOR UPDATE`), validate the placement invariant using the locked bottle and destination rows, and write the event row in the same transaction. Add the defensive database triggers described in section 2.4.
 
 **Deliverable:** migrated database, authenticated FastAPI health and basic resource endpoints.
+
+**Phase 1 implementation status (2026-12-08):**
+
+- The `CIMS` database is imported and stamped at Alembic revision `20261208_0001`.
+- SQLAlchemy 2 models cover all 14 domain/import tables; Alembic reports no schema drift against the local database.
+- The 12 `location_types` and current users/locations/suppliers/sub-locations are loaded.
+- FastAPI provides authenticated health, compound, bottle, event, location, sub-location, location-type and user routes plus an administrator-only atomic bottle move.
+- Configuration is environment-based, Pydantic validates requests/responses, bearer API keys support `READER`/`ADMIN`, and request logs are structured JSON.
+- Inventory moves lock the bottle, destination and accepted types, append the audit event in the same transaction, and validate destination compatibility. Application-level validation is in `backend/inventory.py`; all six defensive triggers are installed in the local CIMS database with `cims_user@localhost` as their CIMS-scoped definer.
 
 ### Phase 2 - CSV importer and workbook supplement
 
@@ -327,15 +336,13 @@ MySQL stores structure data but is not the chemical search engine.
 
 All list routes are paged, all mutation routes are authenticated, and mutating inventory/import operations require an administrator role. Bottle placement mutations return an explicit validation error for an incompatible physical destination; clients must not convert that error into a successful-looking move.
 
-## 7. Decisions that remain explicit
+## 7. Remaining product decisions
 
-1. Confirm `bastfore=0` as no expiry.
-2. Decide how product-level `kasserad` maps to linked bottle status.
-3. Approve/add the missing CSV-derived users and the Scobie alias, including the nine temporary-user paths.
-4. Decide the review/UI workflow for the 382 live NULL-type bottles; show them as `UNCLASSIFIED` and allow explicit classification or assignment through a later single-type move. The 40 blank barcode-less rows remain staged, together with the 46 other barcode-less rows.
-5. Confirm CSV inventory authority versus workbook chemistry supplementation.
-6. Decide whether authoritative identity comes only from `CIMS_users.txt`/manual review or a future directory service.
-7. Review and later classify the 382 materialized NULL-type bottles. The 86 barcode-less source rows remain staged; a barcode completion operation creates or updates the live bottle rather than relying on a placeholder primary key.
+Phase 0 items 1-8 are resolved as documented above.
+
+1. Decide the review/UI workflow for the 382 live NULL-type bottles; show them as `UNCLASSIFIED` and allow explicit classification or assignment through a later single-type move. The 86 barcode-less source rows remain staged.
+2. Decide whether authoritative user identity will later come from a directory service rather than `CIMS_users.txt` plus reviewed CSV candidates.
+3. Review and later classify the 382 materialized NULL-type bottles. A barcode completion operation creates or updates the live bottle rather than relying on a placeholder primary key.
 
 ## 8. Recommended first milestone
 

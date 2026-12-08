@@ -1,0 +1,7 @@
+CIMS Alembic migrations
+
+The current environment uses `CIMS_MYSQL_LOGIN_PATH=cims`. The initial
+revision creates the SQLAlchemy metadata baseline, seeds the 12 controlled
+location types and installs the six defensive triggers. MySQL binary logging
+requires an administrative migration user to run the trigger DDL; the
+triggers use `cims_user@localhost` as their CIMS-scoped runtime definer.

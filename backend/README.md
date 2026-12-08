@@ -22,7 +22,11 @@ profile without a password prompt, set `CIMS_MYSQL_LOGIN_PATH=cims` or pass
 
 With binary logging enabled, a database administrator must apply the schema
 triggers once. `cims_user` only needs `CIMS`-scoped privileges for normal
-imports and queries.
+imports and queries. The trigger installer needs permission to create triggers
+(normally `TRIGGER` on `CIMS` plus `SUPER` while
+`log_bin_trust_function_creators=0`); migrations create each trigger with
+`cims_user@localhost` as its definer, so that account must retain
+`ALL PRIVILEGES ON CIMS.*`.
 
 Application moves use `backend.inventory.move_bottle`. If an imported bottle
 has NULL `location_type`, moving it to a physical destination that accepts
@@ -42,7 +46,9 @@ reconciliation, a blank bottle classification is inherited only from its
 unambiguous physical sub-location. Populated bottle types are preserved even
 when one physical destination accepts multiple types. Barcoded bottles whose
 type remains blank are materialized with NULL `location_type`; source rows
-without `Barcode` remain staged until a real barcode is supplied.
+without `Barcode` remain staged until a real barcode is supplied. A source
+`bastfore` of `0` means no expiry date. A populated `kasserad` marks the
+linked bottle `DISCARDED`, using `Discarded` as the bottle date when available.
 
 ## Dry run and commit
 
@@ -58,6 +64,48 @@ re-imports are rejected by SHA-256. The database schema also rejects any
 classified physical bottle placement whose type is not accepted by its
 destination. Imported unresolved bottles may retain NULL until a later
 qualifying move assigns it.
+
+## FastAPI foundation
+
+Migrate an empty CIMS database with an appropriately privileged database user:
+
+```bash
+CIMS_MYSQL_LOGIN_PATH=cims-admin .venv/bin/alembic upgrade head
+```
+
+For the existing test database, record the already-applied baseline once:
+
+```bash
+CIMS_MYSQL_LOGIN_PATH=cims .venv/bin/alembic stamp head
+CIMS_MYSQL_LOGIN_PATH=cims .venv/bin/alembic check
+```
+
+Configure at least one API bearer key through the environment. `CIMS_API_KEYS`
+is either a JSON object keyed by token or an array of credential objects:
+
+```bash
+export CIMS_MYSQL_LOGIN_PATH=cims
+export CIMS_API_KEYS='{"change-me":{"user_code":"r1699","role":"ADMIN"}}'
+.venv/bin/cims-api
+```
+
+`READER` tokens can use catalog/list/detail routes. `ADMIN` tokens can also
+use user administration and mutation routes. Missing authentication
+configuration fails closed with HTTP 503; missing or invalid bearer tokens
+return HTTP 401 and insufficient roles return HTTP 403.
+
+Basic endpoints include:
+
+- `GET /health` for unauthenticated process liveness.
+- `GET /api/health` and `GET /api/me`.
+- Compounds, bottles, bottle events, locations, sub-locations and location
+  types.
+- `GET /api/users` for administrators.
+- `POST /api/bottles/{bottle_id}/move` for administrators.
+
+All list endpoints are paged. Request logs are JSON and include a generated or
+provided `X-Request-ID`, method, path, status and duration. Tokens are never
+logged.
 
 Add `--json` for machine-readable output or `--report path/to/report.json` to
 persist the summary:

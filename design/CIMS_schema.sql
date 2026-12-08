@@ -20,7 +20,7 @@
 --   * Every bottle has one current sub_location. Storage locations and users
 --     are both rows in sub_locations, under a parent row in locations.
 --   * StorageBarcodeId is sub_locations.barcode. Storageid is the stable
---     fallback when a storage barcode is missing.
+--     scanner-label fallback when a storage barcode is missing.
 --   * Egenskap is mapped through location_types and stored once on each
 --     bottle. Physical sub-locations can accept multiple location types
 --     through sub_location_location_types; USER destinations accept all.
@@ -500,7 +500,8 @@ CREATE TABLE import_staging_rows (
 
 DELIMITER $$
 
-CREATE TRIGGER trg_bottles_placement_before_insert
+CREATE DEFINER = 'cims_user'@'localhost'
+TRIGGER trg_bottles_placement_before_insert
 BEFORE INSERT ON bottles
 FOR EACH ROW
 BEGIN
@@ -534,7 +535,8 @@ BEGIN
     END IF;
 END$$
 
-CREATE TRIGGER trg_bottles_placement_before_update
+CREATE DEFINER = 'cims_user'@'localhost'
+TRIGGER trg_bottles_placement_before_update
 BEFORE UPDATE ON bottles
 FOR EACH ROW
 BEGIN
@@ -587,7 +589,8 @@ BEGIN
     END IF;
 END$$
 
-CREATE TRIGGER trg_sub_location_types_before_insert
+CREATE DEFINER = 'cims_user'@'localhost'
+TRIGGER trg_sub_location_types_before_insert
 BEFORE INSERT ON sub_location_location_types
 FOR EACH ROW
 BEGIN
@@ -604,7 +607,8 @@ BEGIN
     END IF;
 END$$
 
-CREATE TRIGGER trg_sub_location_types_before_update
+CREATE DEFINER = 'cims_user'@'localhost'
+TRIGGER trg_sub_location_types_before_update
 BEFORE UPDATE ON sub_location_location_types
 FOR EACH ROW
 BEGIN
@@ -629,7 +633,8 @@ BEGIN
     END IF;
 END$$
 
-CREATE TRIGGER trg_sub_location_types_before_delete
+CREATE DEFINER = 'cims_user'@'localhost'
+TRIGGER trg_sub_location_types_before_delete
 BEFORE DELETE ON sub_location_location_types
 FOR EACH ROW
 BEGIN
@@ -644,7 +649,8 @@ BEGIN
     END IF;
 END$$
 
-CREATE TRIGGER trg_sub_locations_placement_before_update
+CREATE DEFINER = 'cims_user'@'localhost'
+TRIGGER trg_sub_locations_placement_before_update
 BEFORE UPDATE ON sub_locations
 FOR EACH ROW
 BEGIN
@@ -699,12 +705,13 @@ DELIMITER ;
 --    duplicate STORAGE row. Report display-name aliases/new users. Do not
 --    classify all r... barcodes as users; On top of locker chem store is a
 --    room and ordinary r... storage barcodes can exist.
--- 7) Kasserad belongs to inventory_registrations.discarded_at. Discarded
---    belongs to bottles.discarded_at/status. Do not delete either record.
+-- 7) Kasserad belongs to inventory_registrations.discarded_at and marks
+--    each linked materialized bottle DISCARDED. Discarded sets the bottle
+--    transaction status/date directly; if both exist, Discarded wins for
+--    bottles.discarded_at. Do not delete either record.
 -- 8) The leading apostrophe in CSV cas values is format protection. Strip
 --    it for compound.cas_number but retain the raw source value in JSON.
--- 9) bastfore='0' is kept in expiry_raw and leaves expiry_date NULL until
---    the source convention is confirmed.
+-- 9) bastfore='0' means no expiry date: keep raw '0' and store NULL expiry_date.
 -- 10) Map each populated bottle Egenskap exactly through
 --     location_types.source_label_sv. A physical destination may accept
 --     multiple bottle types; never replace a populated bottle value.

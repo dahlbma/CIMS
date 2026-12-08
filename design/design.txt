@@ -12,6 +12,10 @@ The frontend should be a React web interface with these features:
 - Discard a bottle (don't delete it from the database, mark it as Discarded)
 - Register a new bottle, with Structure
 - Assign one location_type to each barcoded bottle from its "Egenskap" value. Safely infer the type for blank rows when the current physical sub_location has exactly one type. If the type is still unresolved, import the barcoded bottle without a location_type and assign it on the first move to a physical sub_location with exactly one accepted type. Rows without Barcode remain staged until a real barcode is supplied. A physical sub_location can accept multiple location_types, and every classified bottle can be placed with any user.
+- A bastfore value of 0 means that the bottle has no expiry date.
+- A bottle with kasserad populated is imported with Discarded status. If Discarded is also populated, its date is used on the bottle; otherwise use the kasserad date.
+- Add missing CSV user codes to CIMS_users.txt. For Temporary users paths, remove the "Temporary users|" prefix and use the remaining value as the display name.
+- When StorageBarcodeId is missing, use Storageid as the scanner label and keep the storage barcode NULL.
 
 
 Tools:

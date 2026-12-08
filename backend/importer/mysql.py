@@ -1005,6 +1005,7 @@ class InventoryImporter:
             )
             status = _bottle_status(row, sub_location_id, sub_location_ids)
             expiry_raw = row.nullable("bastfore")
+            discarded_at = _bottle_discarded_at(row)
             parameters.append(
                 {
                     "bottle_id": row.bottle_id,
@@ -1046,7 +1047,8 @@ class InventoryImporter:
                     "import_country": row.nullable("Importland"),
                     "status": status,
                     "is_placeholder_id": int(row.is_placeholder_id),
-                    "discarded_at": _date(row, "Discarded"),
+                    "discarded_at": discarded_at,
+                    "discard_reason": _bottle_discard_reason(row),
                     "import_batch_id": batch_id,
                     "import_row_number": row.row_number,
                 }
@@ -1083,6 +1085,7 @@ class InventoryImporter:
                 status,
                 is_placeholder_id,
                 discarded_at,
+                discard_reason,
                 import_batch_id,
                 import_row_number
             ) VALUES (
@@ -1114,6 +1117,7 @@ class InventoryImporter:
                 :status,
                 :is_placeholder_id,
                 :discarded_at,
+                :discard_reason,
                 :import_batch_id,
                 :import_row_number
             )
@@ -1147,6 +1151,7 @@ class InventoryImporter:
                 status = VALUES(status),
                 is_placeholder_id = VALUES(is_placeholder_id),
                 discarded_at = VALUES(discarded_at),
+                discard_reason = VALUES(discard_reason),
                 import_batch_id = VALUES(import_batch_id),
                 import_row_number = VALUES(import_row_number)
             """,
@@ -1177,6 +1182,14 @@ class InventoryImporter:
                 == "INFERRED_FROM_SUB_LOCATION"
                 else ""
             )
+            discard_note = (
+                (
+                    " Source kasserad date marks the linked bottle as "
+                    "DISCARDED."
+                )
+                if row.value("kasserad")
+                else ""
+            )
             parameters.append(
                 {
                     "bottle_id": row.bottle_id,
@@ -1192,7 +1205,7 @@ class InventoryImporter:
                         f"Imported {row.value('transtyp')} transaction "
                         f"{row.value('transid')} from "
                         f"{inventory.source_path.name}, source row "
-                        f"{row.row_number}.{inference_note}"
+                        f"{row.row_number}.{inference_note}{discard_note}"
                     ),
                 }
             )
@@ -1427,7 +1440,7 @@ def _bottle_status(
     sub_location_id: int,
     sub_location_ids: Mapping[str, Mapping[int | str, int]],
 ) -> str:
-    if row.value("Discarded"):
+    if row.value("Discarded") or row.value("kasserad"):
         return "DISCARDED"
     user_locations = set(sub_location_ids["USER"].values())
     return (
@@ -1435,6 +1448,22 @@ def _bottle_status(
         if sub_location_id in user_locations
         else "AVAILABLE"
     )
+
+
+def _bottle_discarded_at(row: InventoryRow) -> date | None:
+    return _date(row, "Discarded") or _date(row, "kasserad")
+
+
+def _bottle_discard_reason(row: InventoryRow) -> str | None:
+    has_transaction_discard = bool(row.value("Discarded"))
+    has_registration_discard = bool(row.value("kasserad"))
+    if has_transaction_discard and has_registration_discard:
+        return "Imported source Discarded and kasserad dates."
+    if has_transaction_discard:
+        return "Imported source Discarded date."
+    if has_registration_discard:
+        return "Imported source kasserad date."
+    return None
 
 
 def _int(row: InventoryRow, field: str) -> int | None:

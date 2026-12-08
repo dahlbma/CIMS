@@ -4,16 +4,16 @@ r1705;Slevin, Åsa
 r1704;Sjöberg, Birger
 r1719;Scobie
 r6099;Caraballo, Remi
-r7480;Upadhyay, Rahul
+r7480;Rahul Upadhyay
 r1707;Vallin, Michaela
-r7567;Fuller, Oliver
+r7567;Oliver Fuller
 r7566;Ondrej Mucha
 r1696;Kolmeister, Tobias
 r7568;Gallo
 r1712;Evert
 r1648;Haraldsson, Martin
 r1697;Henriksson, Martin
-r7565;Sanchali, Gadade
+r7565;Sanchali Gadade
 r7564;Juul
 r1692;Gravenfors, Ylva
 r7569;Rose
@@ -22,6 +22,13 @@ r7112;Christpoulou, Aggeliki
 r1708;Hanna A
 r1689;CBCS Biochemistry
 r2147;Bengtsson, Christoffer
+r1706;Klingegård, Fredrik
+r7135;Ranty, Emma
+r7492;Florian Bonder
+r7493;Salome Lebeau
+r7559;Chloe Bruel
+r7560;Elisa Brabant
+r7561;Solene Deru
 
 
 

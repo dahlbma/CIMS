@@ -3,8 +3,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Iterable
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.engine import Connection
+
+from .models import Bottle, SubLocation, SubLocationLocationType, User
 
 
 class BottleMoveError(RuntimeError):
@@ -82,22 +84,28 @@ def move_bottle(
     actor_user_code: str | None = None,
     requested_location_type: str | None = None,
 ) -> BottleMoveResult:
+    if actor_user_code is not None:
+        actor_exists = connection.execute(
+            select(User.user_code).where(
+                User.user_code == actor_user_code,
+                User.is_active.is_(True),
+            )
+        ).first()
+        if actor_exists is None:
+            raise BottleMoveError(
+                f"Actor user {actor_user_code!r} does not exist or is inactive."
+            )
+
     bottle = connection.execute(
-        text(
-            """
-            SELECT
-                b.sub_location_id,
-                b.location_type,
-                b.status,
-                current_destination.kind AS current_destination_kind
-            FROM bottles AS b
-            JOIN sub_locations AS current_destination
-              ON current_destination.id = b.sub_location_id
-            WHERE b.bottle_id = :bottle_id
-            FOR UPDATE
-            """
-        ),
-        {"bottle_id": bottle_id},
+        select(
+            Bottle.sub_location_id,
+            Bottle.location_type,
+            Bottle.status,
+            SubLocation.kind.label("current_destination_kind"),
+        )
+        .join(SubLocation, SubLocation.id == Bottle.sub_location_id)
+        .where(Bottle.bottle_id == bottle_id)
+        .with_for_update()
     ).mappings().first()
     if bottle is None:
         raise BottleMoveError(f"Bottle {bottle_id!r} does not exist.")
@@ -107,16 +115,12 @@ def move_bottle(
         raise BottleMoveError("The bottle is already at this sub-location.")
 
     destination = connection.execute(
-        text(
-            """
-            SELECT id, kind
-            FROM sub_locations
-            WHERE id = :destination_id
-              AND is_active = 1
-            FOR UPDATE
-            """
-        ),
-        {"destination_id": destination_id},
+        select(SubLocation.id, SubLocation.kind)
+        .where(
+            SubLocation.id == destination_id,
+            SubLocation.is_active.is_(True),
+        )
+        .with_for_update()
     ).mappings().first()
     if destination is None:
         raise BottleMoveError(
@@ -143,15 +147,11 @@ def move_bottle(
     accepted_location_types = {
         str(row["location_type"])
         for row in connection.execute(
-            text(
-                """
-                SELECT location_type
-                FROM sub_location_location_types
-                WHERE sub_location_id = :destination_id
-                FOR UPDATE
-                """
-            ),
-            {"destination_id": destination_id},
+            select(SubLocationLocationType.location_type)
+            .where(
+                SubLocationLocationType.sub_location_id == destination_id
+            )
+            .with_for_update()
         ).mappings()
     }
     previous_location_type = (

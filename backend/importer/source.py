@@ -176,7 +176,14 @@ class ParsedInventory:
                 row.is_placeholder_id for row in bottle_rows
             ),
             "discarded_bottles": sum(
+                bool(row.value("Discarded") or row.value("kasserad"))
+                for row in bottle_rows
+            ),
+            "source_discarded_bottles": sum(
                 bool(row.value("Discarded")) for row in bottle_rows
+            ),
+            "kasserad_bottles": sum(
+                bool(row.value("kasserad")) for row in bottle_rows
             ),
             "source_blank_location_types": sum(
                 not row.value("Egenskap") for row in bottle_rows

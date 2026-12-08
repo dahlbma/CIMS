@@ -95,14 +95,30 @@ def test_current_export_matches_import_contract() -> None:
         "bottle_barcode_missing": 86,
     }
     assert report["discarded_bottles"] == 247
-    assert report["new_users"] == [
-        "r1706",
-        "r7135",
-        "r7492",
-        "r7493",
-        "r7559",
-        "r7560",
-        "r7561",
+    assert report["source_discarded_bottles"] == 247
+    assert report["kasserad_bottles"] == 107
+    assert report["new_users"] == []
+    assert inventory.users.by_code["r1706"] == "Klingegård, Fredrik"
+    assert inventory.users.by_code["r7135"] == "Ranty, Emma"
+    for code, display_name in {
+        "r7480": "Rahul Upadhyay",
+        "r7492": "Florian Bonder",
+        "r7493": "Salome Lebeau",
+        "r7559": "Chloe Bruel",
+        "r7560": "Elisa Brabant",
+        "r7561": "Solene Deru",
+        "r7565": "Sanchali Gadade",
+        "r7566": "Ondrej Mucha",
+        "r7567": "Oliver Fuller",
+    }.items():
+        assert inventory.users.by_code[code] == display_name
+        assert not display_name.startswith("Temporary users|")
+    assert report["user_aliases"] == [
+        {
+            "code": "r1719",
+            "configured_name": "Scobie",
+            "source_names": ["Scobie, Martin"],
+        }
     ]
 
 
@@ -379,3 +395,26 @@ def test_resolves_new_users_and_reports_configured_aliases(
         ("r100", "Configured Name", ("Existing CSV Name",)),
     )
     assert inventory.has_errors is False
+
+
+def test_strips_temporary_user_prefix_for_new_user(
+    tmp_path: Path,
+) -> None:
+    path = _write_csv(
+        tmp_path / "inventory.csv",
+        [
+            _row(
+                Storage="Temporary users|Alex Example",
+                Storageid="1000",
+                StorageBarcodeId="r900",
+                floor="Alfa 5",
+                Room="A5300",
+                RoomBarcodeId="r6443",
+            )
+        ],
+    )
+
+    inventory = parse_inventory(path, tmp_path / "missing-users.txt")
+
+    assert inventory.users.by_code["r900"] == "Alex Example"
+    assert inventory.users.new_codes == ("r900",)
