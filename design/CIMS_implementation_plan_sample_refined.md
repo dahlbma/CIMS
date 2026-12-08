@@ -16,8 +16,8 @@ The accompanying `import/explanation_Registreringsuppgifter.pdf` describes the o
 - **Non-bottle rows:** 50 `Max lagrad mängd`, 98 `rumsplacering`, and 29 `Skåpslacering` rows. These update registration/location metadata or are retained as placement-only staging records; they do not create bottles.
 - **Transaction identity:** 22,956 rows have a unique `transid`; only the 98 `rumsplacering` rows lack one. `Inventoryid` and `transid` are recreated during a yearly copy, so they are source metadata, not permanent physical-bottle identities. `Barcode` survives yearly copying and is the stable bottle key.
 - **Current-location hierarchy:** 36 `Roomid` values are consistent with their `Room` labels. There are 1,701 distinct `Storageid` values; 1,693 have a `StorageBarcodeId`. Eight storage IDs, on 37 rows, have no storage barcode and remain addressable by stable KLARA `Storageid`.
-- **Bottle classification:** 22,147 bottle rows have one of 12 `Egenskap` values; 730 bottle rows have a blank value. The two populated `Egenskap` values on `Max lagrad mängd` rows are retained in staging but do not create bottles.
-- **Placement-compatibility conflicts:** 73 physical `Storageid` values and two direct-room `Roomid` values contain more than one populated `Egenskap` across their bottle rows. Of the 730 bottle rows with blank `Egenskap`, 684 are at physical destinations. These cases require explicit review before live placement; the importer must not choose a category arbitrarily.
+- **Bottle classification:** 22,147 bottle rows have one of 12 `Egenskap` values; 730 bottle rows have a blank value. Of the blank rows, 308 are at 119 physical destinations whose other classified bottles all have the same `Egenskap`; they can be assigned that destination type during import. The remaining 422 comprise 331 bottles at mixed-type physical destinations, 45 at physical destinations with no populated type, and 46 at unrestricted `USER` destinations. The two populated `Egenskap` values on `Max lagrad mängd` rows are retained in staging but do not create bottles.
+- **Placement-compatibility conflicts:** 73 physical `Storageid` values and two direct-room `Roomid` values contain more than one populated `Egenskap` across their bottle rows. The mixed destinations contain 331 of the blank-classification bottles, and another 45 blank bottles are at 13 physical destinations with no populated `Egenskap`. These destinations require explicit review before the affected live placements are committed; the importer must not choose a category arbitrarily.
 - **Discard status:** 247 rows have a transaction `Discarded` date; 159 rows carry the product-level `kasserad` date. The importer must preserve these as discarded history rather than dropping them.
 - **Users:** 707 rows have `floor='Users CIMS'`. They comprise 672 personal-destination rows across 16 named locations and the 35-row physical room `On top of locker chem store`. Nine `Temporary users|...` storage paths, covering 73 rows under A5300, carry confirmed user codes in `StorageBarcodeId`.
 - `Storage` is a full, pipe-delimited path (`L04|64c`, `Chemistry fridge 1|Box F2`, and so on). It is kept as one terminal sub-location path in CIMS; splitting every level is not required for the first release.
@@ -107,7 +107,11 @@ The importer and FastAPI service must enforce this rule for registration, import
 
 Personal CSV room destinations are materialized as `USER` sub-locations under the logical `Users CIMS` location. `Temporary users|...` storage destinations are materialized as `USER` sub-locations under their real physical room, with both `source_storage_id` and the user-code barcode retained. Other physical `Storage` destinations are `STORAGE` sub-locations. A missing storage barcode is allowed; `source_storage_id` remains the stable import key.
 
-Physical source destinations with conflicting or missing classifications are not silently assigned a type. They must be reviewed and their bottles explicitly reclassified or reassigned to an actual compatible destination before commit. A populated source `Egenskap` is used only as evidence for this review; it must not be inferred from the room or storage name.
+During the initial migration, a physical source destination can be assigned a `location_type` when all of its bottle rows with a populated `Egenskap` map to exactly one CIMS code. A reviewer may instead assign a destination type explicitly after resolving any conflicting bottles. A bottle row with blank `Egenskap` at an assigned physical destination inherits that destination code. The raw source value remains blank in `import_staging_rows.raw_row`, and the target classification plus its `INFERRED_FROM_SUB_LOCATION` provenance is recorded in staging/import audit output.
+
+This migration-only rule resolves 308 blank bottle rows across 119 physical destinations: 220 as `ORGANIC_COMPOUNDS`, 24 as `INORGANIC_SUBSTANCES_SALTS`, 50 as `FRIDGE`, 2 as `ACIDS`, 1 as `B_CLASS`, and 11 as `FREEZER`. It does not apply to `USER` destinations because users intentionally have no `location_type`, and it does not apply to an unknown nonblank source label.
+
+Physical source destinations with conflicting or missing classifications are not silently assigned a type. The 331 blank bottles at mixed destinations and 45 blank bottles at destinations with no known type remain in staging until the destination and affected bottles are explicitly reconciled. A populated source `Egenskap` is evidence for a destination type only through the exact consensus rule above; a type must not be inferred from the room or storage name.
 
 ### 2.5 `location_type`
 
@@ -130,7 +134,7 @@ Physical source destinations with conflicting or missing classifications are not
 
 `location_types` is a lookup table, so future values can be added by data migration rather than changing an enum. Each row stores its exact Swedish `source_label_sv`, stable CIMS code and English `display_name`. Importers match `Egenskap` exactly through that lookup; they do not infer a category from `Room`, `Storage`, or a compound name.
 
-In the current file, 22,147 bottle rows map to one of the 12 values. The 730 bottle rows with blank `Egenskap` remain NULL and warning-visible in staging until a reviewed category is entered. Unknown values in a future file are retained in staging and reported rather than silently mapped. Blank or unknown values do not permit a live physical placement; checkout to a `USER` remains allowed.
+In the current file, 22,147 bottle rows map explicitly to one of the 12 values. Of the 730 rows with blank `Egenskap`, 308 are migrated with the type of their unambiguously classified current physical sub-location; the raw source blank remains preserved in staging. The remaining 422 initially have no target classification: 331 at mixed physical destinations and 45 at physical destinations with no known type stay blocked in staging, while 46 at `USER` sub-locations may be materialized because users are unrestricted. If a reviewer later assigns a type to one of the unresolved physical destinations, its blank bottles inherit that value in the reviewed reconciliation. Unknown values in a future file are retained in staging and reported rather than silently mapped. Unresolved blank or unknown values do not permit a live physical placement; checkout to a `USER` remains allowed.
 
 `location_type` is shared by bottles and non-user sub-locations through the same lookup. It is distinct from `sub_locations.kind`: `kind` identifies the destination shape (`ROOM`, `STORAGE`, or `USER`), while `location_type` identifies the compatible storage category.
 
@@ -141,6 +145,7 @@ In the current file, 22,147 bottle rows map to one of the 12 values. The 730 bot
 - A bottle at a `USER` sub-location is `CHECKED_OUT`; storage or room sub-locations produce `AVAILABLE`.
 - Checkout is a move to a user sub-location. Check-in is a move to a room/storage sub-location.
 - A move to a physical sub-location is accepted only when its `location_type` matches the bottle's non-NULL `location_type`; moving or checking out to any `USER` is always allowed regardless of classification.
+- The `INFERRED_FROM_SUB_LOCATION` classification is used only during the initial import. A normal checkout, check-in, or move never changes a bottle's `location_type`.
 - The placement rule is independent of status: `AVAILABLE`, `DISCARDED`, and `MISSING` do not bypass compatibility when a placement is created or changed.
 - `Discarded` is imported as `DISCARDED` with its source date. A normal UI discard action requires a reason and never deletes the bottle.
 - `Kasserad` is applied at `inventory_registrations` level as the whole registration's closure date. If it also implies all linked bottles are discarded, the importer creates corresponding bottle/audit state during a reviewed migration step.
@@ -199,7 +204,7 @@ In the current file, 22,147 bottle rows map to one of the 12 values. The 730 bot
 | `Fritext` | `bottles.free_text` | transaction-level text |
 | `Discarded` | `bottles.discarded_at` and status | import as `DISCARDED`; never delete |
 | `Importland` | `bottles.import_country` | preserve raw country |
-| `Egenskap` | `bottles.location_type` -> `location_types` | exact Swedish-to-English mapping in section 2.5; physical destination types are reconciled separately; blank values stay NULL and block live physical placement |
+| `Egenskap` | `bottles.location_type` -> `location_types` | exact Swedish-to-English mapping in section 2.5; a blank row inherits an assigned current physical sub-location type, otherwise it stays NULL; preserve the raw blank |
 
 Every one of the 48 CSV columns is also preserved in `import_staging_rows.raw_row`, so a future field can be migrated without another historical export.
 
@@ -213,9 +218,10 @@ Before the first production import:
 2. Confirm whether a non-NULL `kasserad` on a registration should force all linked transactions to `DISCARDED`; it currently appears without `Discarded` on 52 rows, predominantly placement-only rows.
 3. Confirm user additions/aliases for `r1706 Klingegård, Fredrik`, `r7135 Ranty, Emma`, `r1719 Scobie/Scobie, Martin`, and the nine `Temporary users|...` storage codes.
 4. Confirm how the eight storage IDs without `StorageBarcodeId` should be labelled in the scanner UI. Use `Storageid` until then.
-5. Define the review workflow for the 730 bottle rows whose `Egenskap` is blank. Keep them in staging and do not infer a value from room/storage; a live physical placement requires a reviewed type, while placement at a `USER` is allowed.
-6. Reconcile the 73 multi-category `Storageid` values and two multi-category direct-room `Roomid` values. Approve one `location_type` per physical CIMS sub-location and explicitly reclassify or reassign bottles as required, without choosing a type arbitrarily.
-7. Confirm that the CSV is the inventory authority and the workbook is chemistry supplementation only.
+5. Implement the approved migration rule for blank `Egenskap`: when a physical current sub-location has exactly one mapped populated type, copy that type to blank bottle rows, preserve the raw blank, and report the inferred provenance. This resolves 308 rows; it is not applied to `USER` destinations or normal runtime moves.
+6. Define the review workflow for the remaining 422 blank rows: keep 331 at mixed physical destinations and 45 at physical destinations with no known type in staging; allow the 46 at `USER` destinations to remain unclassified.
+7. Reconcile the 73 multi-category `Storageid` values and two multi-category direct-room `Roomid` values. Approve one `location_type` per physical CIMS sub-location and explicitly reclassify or reassign bottles as required, without choosing a type arbitrarily.
+8. Confirm that the CSV is the inventory authority and the workbook is chemistry supplementation only.
 
 ### Phase 1 - database and FastAPI foundation
 
@@ -240,14 +246,14 @@ Before the first production import:
    - `Max lagrad mängd`: update the annual registration max;
    - `rumsplacering`: seed/update a registration at a room, without a bottle;
    - `Skåpslacering`: seed/update the storage destination/placement metadata, without a bottle.
-6. Upsert in dependency order: department/user/supplier -> location/sub-location -> compound -> annual registration -> bottle -> event/staging links. If `StorageBarcodeId` matches a confirmed user code, create one `USER` sub-location and retain the storage source ID; do not also create a `STORAGE` row for it. Map a populated bottle `Egenskap` through `location_types.source_label_sv` and accept a physical destination only when its reviewed `location_type` matches.
+6. Before committing domain rows, reconcile the complete staged batch by physical destination. Automatically assign `sub_locations.location_type` when every populated bottle `Egenskap` at that destination maps to the same code; otherwise require a reviewed assignment after conflicting bottles are reclassified or reassigned. For a blank `Egenskap`, set the target bottle's type to that assigned destination code and record `INFERRED_FROM_SUB_LOCATION`; destinations without a type remain unresolved. Upsert in dependency order: department/user/supplier -> location/sub-location -> compound -> annual registration -> bottle -> event/staging links. If `StorageBarcodeId` matches a confirmed user code, create one `USER` sub-location and retain the storage source ID; do not also create a `STORAGE` row for it.
 7. Match compounds by `Klaraid`; do not merge by name/CAS.
 8. Match physical bottles by `Barcode`. Do not match new bottle identity by annual `Inventoryid` or `transid`.
 9. Assign the 86 deterministic placeholder IDs from `transid`; error if a bottle row has neither barcode nor `transid`.
 10. Validate every prospective live placement. A `USER` destination accepts the bottle regardless of classification; a physical destination requires the same non-NULL type. Leave incompatible, conflicting, or unclassified physical rows in staging for review rather than committing a forbidden placement.
 11. Materialize imported `Discarded` dates as `DISCARDED`; create an `IMPORTED` audit event that records source placement and status only after placement validation succeeds.
 12. Run a separate read-only workbook supplement job for structure/molecular-weight/EG data by `Klaraid`.
-13. Provide a dry run and final report with row classifications, placeholder IDs, source mismatches, new/updated bottles, user aliases, blank/unknown `Egenskap`, destination-type conflicts, rejected physical placements, discard counts, and errors.
+13. Provide a dry run and final report with row classifications, placeholder IDs, source mismatches, new/updated bottles, user aliases, explicit and inferred classifications, remaining blank/unknown `Egenskap`, destination-type conflicts, rejected physical placements, discard counts, and errors. The 2026 report must identify the 308 inferred bottle classifications and the 422 that remain blank.
 
 No domain table is partially committed on a failed row batch. A warning may be committed only when the warning is explicitly represented in the import report/staging state; errors are not converted to success-shaped outcomes.
 
@@ -286,7 +292,7 @@ MySQL stores structure data but is not the chemical search engine.
 
 ### Phase 6 - hardening and rollout
 
-1. Add importer tests for encoding, all 48 headers, all five transaction types, blank barcodes, all 12 `Egenskap` mappings, blank classifications, stable annual re-import, discarded dates, placement-only records, missing storage barcode, destination-type conflicts and user aliases.
+1. Add importer tests for encoding, all 48 headers, all five transaction types, blank barcodes, all 12 `Egenskap` mappings, blank-classification inheritance from one-type physical destinations, mixed/no-type destination rejection, unrestricted users, stable annual re-import, discarded dates, placement-only records, missing storage barcode, destination-type conflicts and user aliases.
 2. Add lifecycle tests for checkout concurrency, barcode replacement, matching and mismatching physical moves, checkout of every classification to a `USER`, unclassified physical placement rejection, explicit classification edits, quantity changes and discard retention.
 3. Import the 23,054-row CSV and chemistry supplement into a staging database.
 4. Reconcile CSV/workbook-only barcode and KLARA-ID differences; expected source differences must be reviewed, not silently merged.
@@ -315,11 +321,11 @@ All list routes are paged, all mutation routes are authenticated, and mutating i
 1. Confirm `bastfore=0` as no expiry.
 2. Decide how product-level `kasserad` maps to linked bottle status.
 3. Approve/add the missing CSV-derived users and the Scobie alias, including the nine temporary-user paths.
-4. Decide the review/UI workflow for the 730 bottle rows with blank `Egenskap`.
+4. Decide the review/UI workflow for the 422 bottle rows that remain blank after the 308 supported location-type inferences; the 46 blank bottles at `USER` destinations are allowed, while 376 physical placements require resolution.
 5. Confirm CSV inventory authority versus workbook chemistry supplementation.
 6. Decide whether authoritative identity comes only from `CIMS_users.txt`/manual review or a future directory service.
-7. Assign reviewed physical-destination types and resolve the 73 mixed-category storage IDs, the two mixed-category direct rooms, and the physical placements of the 684 blank-classification bottles.
+7. Assign reviewed physical-destination types and resolve the 73 mixed-category storage IDs and the two mixed-category direct rooms. The 308 uniquely inferable blank bottles may be committed automatically with provenance; the 331 blank bottles at mixed destinations and 45 at destinations with no known type remain blocked.
 
 ## 8. Recommended first milestone
 
-Start with the location/sub-location model and the 23,054-row CSV importer, not the structure editor. The first acceptance criterion is that every CSV row is staged and classified, the 12 populated `Egenskap` values map to English classifications, the 730 blank values remain visible as review warnings, and all 247 source discard dates remain auditable. Every one of the 22,877 bottle rows must either materialize in a placement that satisfies the rule below or remain explicitly blocked in staging pending review: `USER` accepts any bottle, while a `ROOM`/`STORAGE` requires the bottle and destination to have the same non-NULL `location_type`. The resulting live/discarded inventory must be browsable by compound and unified sub-location, with no incompatible live physical placement.
+Start with the location/sub-location model and the 23,054-row CSV importer, not the structure editor. The first acceptance criterion is that every CSV row is staged and classified, the 12 populated `Egenskap` values map to English classifications, and all 247 source discard dates remain auditable. Of the 730 raw blank `Egenskap` values, 308 at unambiguously one-type physical destinations must receive the destination type with preserved inference provenance; 46 at `USER` destinations may materialize as unclassified; and 376 at mixed or unclassified physical destinations must remain explicitly blocked in staging. Every one of the 22,877 bottle rows must either materialize in a placement that satisfies the rule below or remain explicitly blocked: `USER` accepts any bottle, while a `ROOM`/`STORAGE` requires the bottle and destination to have the same non-NULL `location_type`. The resulting live/discarded inventory must be browsable by compound and unified sub-location, with no incompatible live physical placement.
