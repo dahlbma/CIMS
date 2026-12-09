@@ -3,6 +3,7 @@ import {
   Atom,
   LayoutList,
   LogOut,
+  MapPinned,
   PackagePlus,
   PackageSearch,
   ShieldCheck,
@@ -21,6 +22,12 @@ const navItems = [
     to: '/bottles',
     label: 'All bottles',
     icon: PackageSearch,
+    adminOnly: false,
+  },
+  {
+    to: '/locations',
+    label: 'Locations',
+    icon: MapPinned,
     adminOnly: false,
   },
   {

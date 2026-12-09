@@ -7,9 +7,11 @@ import { StatusBadge, TypeBadge } from './Badges'
 export function BottleTable({
   bottles,
   showCompound = true,
+  showDestination = true,
 }: {
   bottles: Bottle[]
   showCompound?: boolean
+  showDestination?: boolean
 }) {
   return (
     <div className="table-scroll">
@@ -20,7 +22,7 @@ export function BottleTable({
             {showCompound && <th>Compound</th>}
             <th>Type</th>
             <th>Quantity</th>
-            <th>Current destination</th>
+            {showDestination && <th>Current destination</th>}
             <th>Status</th>
             <th>Expiry</th>
             <th aria-label="Open bottle" />
@@ -55,18 +57,20 @@ export function BottleTable({
                 <TypeBadge type={bottle.location_type} />
               </td>
               <td>{formatQuantity(bottle.quantity_value, bottle.quantity_unit)}</td>
-              <td>
-                <strong className="destination-name">
-                  {bottle.sub_location_kind === 'USER'
-                    ? bottle.user_code || bottle.sub_location_name
-                    : bottle.sub_location_name}
-                </strong>
-                <span className="row-note">
-                  {bottle.sub_location_kind === 'USER'
-                    ? bottle.sub_location_name
-                    : bottle.location_name || 'Location unavailable'}
-                </span>
-              </td>
+              {showDestination && (
+                <td>
+                  <strong className="destination-name">
+                    {bottle.sub_location_kind === 'USER'
+                      ? bottle.user_code || bottle.sub_location_name
+                      : bottle.sub_location_name}
+                  </strong>
+                  <span className="row-note">
+                    {bottle.sub_location_kind === 'USER'
+                      ? bottle.sub_location_name
+                      : bottle.location_name || 'Location unavailable'}
+                  </span>
+                </td>
+              )}
               <td>
                 <StatusBadge status={bottle.status} />
               </td>

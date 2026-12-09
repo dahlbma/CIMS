@@ -8,6 +8,7 @@ import { CompoundDetailPage } from './pages/CompoundDetailPage'
 import { CompoundsPage } from './pages/CompoundsPage'
 import { DataQualityPage } from './pages/DataQualityPage'
 import { LoginPage } from './pages/LoginPage'
+import { LocationsPage } from './pages/LocationsPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { OperationsPage } from './pages/OperationsPage'
 import { StructureEditorPage } from './pages/StructureEditorPage'
@@ -27,6 +28,7 @@ export default function App() {
                 element={<CompoundDetailPage />}
               />
               <Route path="/bottles" element={<BottlesPage />} />
+              <Route path="/locations" element={<LocationsPage />} />
               <Route
                 path="/bottles/:bottleId"
                 element={<BottleDetailPage />}

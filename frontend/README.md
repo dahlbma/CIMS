@@ -28,6 +28,10 @@ provide compatible moves, checkout/check-in, quantity adjustment, explicit
 location-type changes and discard/restore; every action records a mandatory
 server-side audit event where required.
 
+The **Locations** page provides a searchable, collapsible location and
+sub-location hierarchy. Bottles load on demand only when a sub-location is
+expanded, with paginated links to each bottle and compound.
+
 ```bash
 npm test
 npm run lint
