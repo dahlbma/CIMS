@@ -24,6 +24,11 @@ export type StructureStatus =
   | 'UNSUPPORTED'
   | 'MISSING'
 
+export type StructureSearchMode =
+  | 'EXACT'
+  | 'SUBSTRUCTURE'
+  | 'SIMILARITY'
+
 export type Compound = {
   cims_id: number
   name_prefix: string | null
@@ -44,6 +49,24 @@ export type Compound = {
   is_active: boolean
   created_at: string
   updated_at: string
+}
+
+export type StructureSearchResult = Compound & {
+  score: number | null
+}
+
+export type StructureSearchRequest = {
+  source_smiles: string
+  mode: StructureSearchMode
+  threshold: number
+  limit: number
+  offset: number
+}
+
+export type StructureSearchResponse = Page<StructureSearchResult> & {
+  mode: StructureSearchMode
+  query_canonical_smiles: string
+  threshold: number
 }
 
 export type LocationType = {

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from backend.api.app import create_app
+from backend.chemistry.source import parse_structure_smiles
 from backend.config import (
     ApiCredential,
     ApiSettings,
@@ -680,3 +681,147 @@ def test_missing_structure_image_returns_not_found(
     )
 
     assert response.status_code == 404
+
+
+def test_admin_saves_rdkit_standardized_structure(
+    client: TestClient,
+) -> None:
+    reader_response = client.post(
+        "/api/compounds/500/structure",
+        headers={"Authorization": "Bearer reader-token"},
+        json={"source_smiles": "OCC"},
+    )
+    assert reader_response.status_code == 403
+
+    response = client.post(
+        "/api/compounds/500/structure",
+        headers={"Authorization": "Bearer admin-token"},
+        json={"source_smiles": "OCC"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["source_smiles"] == "OCC"
+    assert response.json()["canonical_smiles"] == "CCO"
+    assert response.json()["structure_status"] == "VALID"
+    assert response.json()["inchikey"] == "LFQSCWFLJHTTHZ-UHFFFAOYSA-N"
+    with Session(client.app.state.engine) as session:
+        stored = session.get(CompoundStructure, 500)
+        assert stored is not None
+        assert stored.fingerprint_blob
+        assert stored.fingerprint_algorithm == "Morgan radius=2"
+        assert stored.fingerprint_bits == 2048
+
+
+def test_structure_save_rejects_invalid_rdkit_input(
+    client: TestClient,
+) -> None:
+    response = client.post(
+        "/api/compounds/500/structure",
+        headers={"Authorization": "Bearer admin-token"},
+        json={"source_smiles": "[not-smiles"},
+    )
+
+    assert response.status_code == 422
+    assert "parse" in response.json()["detail"].lower()
+    current = client.get(
+        "/api/compounds/500",
+        headers={"Authorization": "Bearer reader-token"},
+    )
+    assert current.json()["canonical_smiles"] == "CCO"
+    assert current.json()["structure_status"] == "VALID"
+
+
+def test_reader_searches_exact_substructure_and_similarity(
+    client: TestClient,
+) -> None:
+    with Session(client.app.state.engine) as session:
+        for cims_id, name, smiles in (
+            (501, "Propanol", "CCCO"),
+            (502, "Acetic acid", "CC(=O)O"),
+            (503, "Benzyl alcohol", "c1ccccc1CO"),
+        ):
+            parsed = parse_structure_smiles(smiles)
+            assert parsed.canonical_smiles is not None
+            session.add(
+                Compound(cims_id=cims_id, name=name, is_active=True)
+            )
+            session.add(
+                CompoundStructure(
+                    cims_id=cims_id,
+                    source_smiles=smiles,
+                    canonical_smiles=parsed.canonical_smiles,
+                    inchi=parsed.inchi,
+                    inchikey=parsed.inchikey,
+                    fingerprint_algorithm="Morgan radius=2",
+                    fingerprint_bits=2048,
+                    fingerprint_blob=parsed.fingerprint_blob,
+                    parse_status=parsed.parse_status,
+                    parse_error=parsed.parse_error,
+                )
+            )
+        session.commit()
+
+    headers = {"Authorization": "Bearer reader-token"}
+    exact = client.post(
+        "/api/search/structure",
+        headers=headers,
+        json={
+            "source_smiles": "OCC",
+            "mode": "EXACT",
+            "limit": 20,
+            "offset": 0,
+        },
+    )
+    assert exact.status_code == 200, exact.text
+    assert exact.json()["query_canonical_smiles"] == "CCO"
+    assert exact.json()["total"] == 1
+    assert exact.json()["items"][0]["cims_id"] == 500
+
+    substructure = client.post(
+        "/api/search/structure",
+        headers=headers,
+        json={
+            "source_smiles": "CO",
+            "mode": "SUBSTRUCTURE",
+            "limit": 20,
+            "offset": 0,
+        },
+    )
+    assert substructure.status_code == 200, substructure.text
+    assert {item["cims_id"] for item in substructure.json()["items"]} == {
+        500,
+        501,
+        502,
+        503,
+    }
+
+    similarity = client.post(
+        "/api/search/structure",
+        headers=headers,
+        json={
+            "source_smiles": "OCC",
+            "mode": "SIMILARITY",
+            "threshold": 0.99,
+            "limit": 20,
+            "offset": 0,
+        },
+    )
+    assert similarity.status_code == 200, similarity.text
+    assert similarity.json()["total"] == 1
+    assert similarity.json()["items"][0]["cims_id"] == 500
+    assert similarity.json()["items"][0]["score"] == 1.0
+
+
+def test_structure_search_rejects_invalid_query(
+    client: TestClient,
+) -> None:
+    response = client.post(
+        "/api/search/structure",
+        headers={"Authorization": "Bearer reader-token"},
+        json={
+            "source_smiles": "[not-smiles",
+            "mode": "SUBSTRUCTURE",
+        },
+    )
+
+    assert response.status_code == 422

@@ -138,6 +138,12 @@ Basic endpoints include:
 - `POST /api/staged-bottles/{id}/complete` materializes a source row only
   after a real barcode is supplied; `TMP-*` candidate IDs are never live
   bottle primary keys.
+- `POST /api/compounds/{cims_id}/structure` parses and stores valid editor
+  output for administrators, retaining source and canonical SMILES.
+- `POST /api/search/structure` performs authenticated exact, substructure or
+  thresholded Morgan/Tanimoto similarity search. The API performs RDKit
+  fingerprint screening and graph verification; MySQL only stores the source
+  structures and fingerprints.
 
 ## React inventory UI
 
@@ -147,7 +153,11 @@ npm install
 npm run dev
 ```
 
-Vite listens on `http://127.0.0.1:5173` and uses
+Vite uses the dedicated fixed port `http://127.0.0.1:5175` and
+`VITE_API_BASE_URL=http://127.0.0.1:8000/api`. The API's default CORS
+configuration permits both `127.0.0.1:5175` and `localhost:5175`.
+Vite will fail instead of silently selecting another port if 5175 is occupied.
+It uses
 `VITE_API_BASE_URL=http://127.0.0.1:8000/api` by default. Set that variable
 when the API runs on another port.
 

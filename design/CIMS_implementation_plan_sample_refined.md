@@ -341,17 +341,40 @@ The chemistry-only portion is implemented ahead of this phase:
   and compound detail pages. It opens canonical (or fallback source) SMILES
   in standalone mode and exports current SMILES and Molfile text without
   requiring an Indigo server.
-- Structure search, CIMS structure persistence workflows and
-  similarity/substructure features remain intentionally unimplemented.
+- Administrators can save Ketcher output to an existing CIMS compound; the
+  FastAPI service standardizes it with RDKit and preserves the submitted
+  source SMILES separately from canonical structure data.
+- Exact, PatternFingerprint-shortlisted substructure, and Morgan/Tanimoto
+  similarity search are available from the editor and return paged catalogue
+  results.
 
 1. Add a structure editor to create/edit workflows. Implemented as a
-   standalone desktop drawing/editing page; saving editor output into a
-   compound workflow remains separate future work.
+   standalone desktop drawing/editing page linked from new-compound and
+   compound-detail workflows. Administrators can save editor output into an
+   existing CIMS compound.
 2. Parse and standardize with RDKit in the FastAPI service.
 3. Store the exact source SMILES separately from canonical SMILES, InChIKey and fingerprints.
 4. Import failure of one structure must not fail the inventory record; record `INVALID`/`UNSUPPORTED` with the error.
 5. Implement exact, fingerprint-shortlisted substructure, and similarity search.
 6. Generate structure thumbnails.
+
+**Phase 5 implementation status (2026-12-09):**
+
+- Existing workbook import, SVG thumbnails and Ketcher loading remain
+  available through the same RDKit standardization path.
+- `POST /api/compounds/{cims_id}/structure` atomically stores valid editor
+  output as source SMILES, canonical SMILES, InChI/InChIKey and Morgan
+  fingerprint data; invalid interactive input is rejected without replacing
+  the stored structure.
+- `POST /api/search/structure` supports exact canonical, PatternFingerprint
+  prefiltered substructure, and thresholded Morgan/Tanimoto similarity
+  searches. Every substructure candidate is rechecked with RDKit graph
+  matching before it is returned.
+- The desktop editor exposes save and paged search workflows for exact,
+  substructure and similarity modes. New compound registration links
+  directly into the editor workflow.
+- Focused chemistry, API and React tests validate parsing, persistence and
+  search behavior.
 
 MySQL stores structure data but is not the chemical search engine.
 

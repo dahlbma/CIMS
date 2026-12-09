@@ -32,6 +32,7 @@ from .schemas import (
     CheckoutBottleRequest,
     CompleteStagedBottleRequest,
     CompoundRead,
+    CompoundStructureWrite,
     DataQualityRead,
     DiscardBottleRequest,
     HealthResponse,
@@ -47,12 +48,15 @@ from .schemas import (
     RegisterInventoryResponse,
     RestoreBottleRequest,
     StagedBottleRead,
+    StructureSearchRequest,
+    StructureSearchResponse,
     SubLocationRead,
     UserRead,
 )
 from .services import (
     InventoryOperationError,
     ResourceNotFoundError,
+    StructureOperationError,
     add_compound_bottles,
     adjust_inventory_bottle_quantity,
     change_inventory_bottle_location_type,
@@ -75,6 +79,8 @@ from .services import (
     move_inventory_bottle,
     register_compound_inventory,
     restore_inventory_bottle,
+    save_compound_structure,
+    search_compound_structures,
 )
 
 
@@ -190,6 +196,36 @@ def compound(
     _: Principal = Depends(require_reader),
 ) -> CompoundRead:
     return _not_found_to_404(get_compound, session, cims_id)
+
+
+@router.post(
+    "/compounds/{cims_id}/structure",
+    response_model=CompoundRead,
+)
+def save_structure(
+    cims_id: int,
+    request: CompoundStructureWrite,
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(require_admin),
+) -> CompoundRead:
+    try:
+        return save_compound_structure(
+            session,
+            cims_id=cims_id,
+            request=request,
+            actor_user_code=principal.user_code,
+        )
+    except ResourceNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except StructureOperationError as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from exc
 
 
 @router.get(
@@ -597,6 +633,24 @@ def complete_staged(
         session.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+
+
+@router.post(
+    "/search/structure",
+    response_model=StructureSearchResponse,
+)
+def structure_search(
+    request: StructureSearchRequest,
+    session: Session = Depends(get_session),
+    _: Principal = Depends(require_reader),
+) -> StructureSearchResponse:
+    try:
+        return search_compound_structures(session, request=request)
+    except StructureOperationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(exc),
         ) from exc
 

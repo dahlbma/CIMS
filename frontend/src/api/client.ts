@@ -16,6 +16,8 @@ import type {
   Principal,
   RegisterCompoundRequest,
   RegisterInventoryResponse,
+  StructureSearchRequest,
+  StructureSearchResponse,
   StagedBottle,
   SubLocation,
 } from './types'
@@ -163,6 +165,20 @@ export const api = {
   },
 
   structureImage: structureImageBlob,
+
+  saveCompoundStructure(cimsId: number, sourceSmiles: string) {
+    return request<Compound>(`/compounds/${cimsId}/structure`, {
+      method: 'POST',
+      body: JSON.stringify({ source_smiles: sourceSmiles }),
+    })
+  },
+
+  searchStructures(payload: StructureSearchRequest) {
+    return request<StructureSearchResponse>('/search/structure', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
 
   compoundBottles(cimsId: number, limit = 100, offset = 0) {
     return request<Page<Bottle>>(

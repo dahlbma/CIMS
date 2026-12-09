@@ -896,6 +896,16 @@ select:focus {
   background: var(--blue-soft);
 }
 
+.notice--success {
+  border-color: #b8ddd2;
+  color: #256a5e;
+  background: #f0faf7;
+}
+
+.notice--success span {
+  color: #386f65;
+}
+
 .back-link {
   display: inline-flex;
   width: fit-content;
@@ -1023,6 +1033,71 @@ select:focus {
   max-height: 250px;
   min-height: 180px;
   white-space: pre;
+}
+
+.structure-search-card {
+  overflow: hidden;
+}
+
+.structure-search-controls {
+  display: grid;
+  grid-template-columns: minmax(220px, 0.8fr) minmax(190px, 0.55fr) auto;
+  align-items: end;
+  gap: 12px;
+  padding: 20px 24px;
+  border-bottom: 1px solid var(--line);
+}
+
+.structure-search-controls__action {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.structure-search-controls__note {
+  grid-column: 1 / -1;
+  margin: 2px 0 0;
+  color: var(--subtle);
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.structure-search-query {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 24px;
+  border-bottom: 1px solid var(--line);
+  background: #fbfcfc;
+}
+
+.structure-search-query span {
+  color: var(--teal);
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.structure-search-query code {
+  overflow-wrap: anywhere;
+  color: #385158;
+  font-size: 12px;
+}
+
+.structure-results-table th:first-child,
+.structure-results-table td:first-child {
+  width: 72px;
+}
+
+.structure-results-table td {
+  vertical-align: middle;
+}
+
+.structure-search-empty {
+  padding: 28px 24px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
 }
 
 .structure-card {
@@ -1839,6 +1914,22 @@ textarea:focus {
 }
 
 @media (max-width: 940px) {
+  .editor-load-form {
+    grid-template-columns: minmax(220px, 1fr) auto;
+  }
+
+  .editor-compound-context {
+    grid-column: 1 / -1;
+  }
+
+  .editor-export-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .structure-search-controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .operation-form-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1882,6 +1973,15 @@ textarea:focus {
 }
 
 @media (max-width: 680px) {
+  .editor-load-form,
+  .structure-search-controls {
+    grid-template-columns: 1fr;
+  }
+
+  .structure-search-controls__action .button {
+    width: 100%;
+  }
+
   .operation-form-grid,
   .bottle-operation-grid,
   .staged-row__form,

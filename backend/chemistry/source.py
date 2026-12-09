@@ -178,7 +178,7 @@ def _record_from_rows(
     source_smiles = next(iter(fields["smiles"]), None)
     ec_number = next(iter(fields["ec_number"]), None)
     molecular_weight = _decimal(next(iter(fields["molecular_weight"]), None))
-    parsed = _parse_smiles(source_smiles)
+    parsed = parse_structure_smiles(source_smiles)
     if parsed.parse_status != "VALID" and source_smiles:
         issues.append(
             f"KLARA id {cims_id} structure is {parsed.parse_status}: "
@@ -214,7 +214,7 @@ class ParsedSmiles:
 
 
 def parse_smiles(source_smiles: str | None) -> dict[str, Any]:
-    parsed = _parse_smiles(source_smiles)
+    parsed = parse_structure_smiles(source_smiles)
     return {
         "canonical_smiles": parsed.canonical_smiles,
         "inchi": parsed.inchi,
@@ -225,24 +225,24 @@ def parse_smiles(source_smiles: str | None) -> dict[str, Any]:
     }
 
 
-def _parse_smiles(source_smiles: str | None) -> ParsedSmiles:
-    if source_smiles is None:
+def parse_structure_smiles(source_smiles: str | None) -> ParsedSmiles:
+    if source_smiles is None or not source_smiles.strip():
         return ParsedSmiles(
             canonical_smiles=None,
             inchi=None,
             inchikey=None,
             fingerprint_blob=None,
             parse_status="UNSUPPORTED",
-            parse_error="No source Smiles value was present in the workbook.",
+            parse_error="No source SMILES value was supplied.",
             cxsmiles_trimmed=False,
         )
 
+    parsed_value = source_smiles.strip()
     with rdBase.BlockLogs():
-        mol = Chem.MolFromSmiles(source_smiles)
-        parsed_value = source_smiles
+        mol = Chem.MolFromSmiles(parsed_value)
         cxsmiles_trimmed = False
-        if mol is None and " |" in source_smiles:
-            parsed_value = source_smiles.split(" |", 1)[0].strip()
+        if mol is None and " |" in parsed_value:
+            parsed_value = parsed_value.split(" |", 1)[0].strip()
             mol = Chem.MolFromSmiles(parsed_value)
             cxsmiles_trimmed = mol is not None
 
@@ -253,7 +253,7 @@ def _parse_smiles(source_smiles: str | None) -> ParsedSmiles:
                 inchikey=None,
                 fingerprint_blob=None,
                 parse_status="INVALID",
-                parse_error="RDKit could not parse the workbook Smiles value.",
+                parse_error="RDKit could not parse the supplied SMILES value.",
                 cxsmiles_trimmed=False,
             )
 

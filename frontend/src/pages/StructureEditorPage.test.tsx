@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { api } from '../api/client'
+import { AuthContext } from '../auth/context'
 import { StructureEditorPage } from './StructureEditorPage'
 
 const editorMock = vi.hoisted(() => ({
@@ -17,6 +18,8 @@ vi.mock('../api/client', async (importOriginal) => {
     api: {
       ...original.api,
       compound: vi.fn(),
+      saveCompoundStructure: vi.fn(),
+      searchStructures: vi.fn(),
     },
   }
 })
@@ -40,35 +43,70 @@ vi.mock('../components/LazyKetcherEditor', () => ({
   ),
 }))
 
+const compound = {
+  cims_id: 23,
+  name_prefix: null,
+  name: 'Glutaraldehyde',
+  cas_number: '111-30-8',
+  ec_number: '203-856-5',
+  reach_number: null,
+  index_number: null,
+  internal_references: null,
+  molecular_weight: '100.115822',
+  bottle_count: 4,
+  structure_status: 'VALID' as const,
+  source_smiles: 'O=CCCCC=O source',
+  canonical_smiles: 'O=CCCCC=O',
+  inchikey: 'SXRSQZLOMIGNAQ-UHFFFAOYSA-N',
+  structure_parse_error: null,
+  structure_image_url: '/api/compounds/23/structure.svg',
+  is_active: true,
+  created_at: '2026-12-08T00:00:00',
+  updated_at: '2026-12-08T00:00:00',
+}
+
+function renderEditor(path: string) {
+  return render(
+    <AuthContext.Provider
+      value={{
+        principal: { user_code: 'admin', role: 'ADMIN' },
+        isCheckingSession: false,
+        signIn: vi.fn(),
+        signOut: vi.fn(),
+      }}
+    >
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route
+            path="/structure-editor"
+            element={<StructureEditorPage />}
+          />
+        </Routes>
+      </MemoryRouter>
+    </AuthContext.Provider>,
+  )
+}
+
 describe('StructureEditorPage', () => {
   beforeEach(() => {
     vi.mocked(api.compound).mockReset()
+    vi.mocked(api.saveCompoundStructure).mockReset()
+    vi.mocked(api.searchStructures).mockReset()
     editorMock.getSmiles.mockReset()
     editorMock.getMolfile.mockReset()
+    vi.mocked(api.searchStructures).mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 25,
+      offset: 0,
+      mode: 'SUBSTRUCTURE',
+      query_canonical_smiles: 'O=CCCCC=O',
+      threshold: 0.7,
+    })
   })
 
   it('loads a compound canonical SMILES and exports editable formats', async () => {
-    vi.mocked(api.compound).mockResolvedValue({
-      cims_id: 23,
-      name_prefix: null,
-      name: 'Glutaraldehyde',
-      cas_number: '111-30-8',
-      ec_number: '203-856-5',
-      reach_number: null,
-      index_number: null,
-      internal_references: null,
-      molecular_weight: '100.115822',
-      bottle_count: 4,
-      structure_status: 'VALID',
-      source_smiles: 'O=CCCCC=O source',
-      canonical_smiles: 'O=CCCCC=O',
-      inchikey: 'SXRSQZLOMIGNAQ-UHFFFAOYSA-N',
-      structure_parse_error: null,
-      structure_image_url: '/api/compounds/23/structure.svg',
-      is_active: true,
-      created_at: '2026-12-08T00:00:00',
-      updated_at: '2026-12-08T00:00:00',
-    })
+    vi.mocked(api.compound).mockResolvedValue(compound)
     let resolveSmiles: (smiles: string) => void = () => undefined
     editorMock.getSmiles.mockImplementation(
       () =>
@@ -78,16 +116,7 @@ describe('StructureEditorPage', () => {
     )
     editorMock.getMolfile.mockResolvedValue('Ketcher\n\n\n  0  0  0  0')
 
-    render(
-      <MemoryRouter initialEntries={['/structure-editor?cimsId=23']}>
-        <Routes>
-          <Route
-            path="/structure-editor"
-            element={<StructureEditorPage />}
-          />
-        </Routes>
-      </MemoryRouter>,
-    )
+    renderEditor('/structure-editor?cimsId=23')
 
     expect(await screen.findByText('Glutaraldehyde')).toBeInTheDocument()
     expect(screen.getByTestId('initial-structure')).toHaveTextContent(
@@ -108,20 +137,48 @@ describe('StructureEditorPage', () => {
   })
 
   it('opens a blank editor without a CIMS ID', async () => {
-    render(
-      <MemoryRouter initialEntries={['/structure-editor']}>
-        <Routes>
-          <Route
-            path="/structure-editor"
-            element={<StructureEditorPage />}
-          />
-        </Routes>
-      </MemoryRouter>,
-    )
+    renderEditor('/structure-editor')
 
     expect(await screen.findByTestId('initial-structure')).toHaveTextContent(
       'blank',
     )
     expect(api.compound).not.toHaveBeenCalled()
+  })
+
+  it('standardizes, saves and searches the current editor structure', async () => {
+    vi.mocked(api.compound).mockResolvedValue(compound)
+    vi.mocked(api.saveCompoundStructure).mockResolvedValue({
+      ...compound,
+      source_smiles: 'O=CCCCC=O',
+      canonical_smiles: 'O=CCCCC=O',
+    })
+    editorMock.getSmiles.mockResolvedValue('O=CCCCC=O')
+    editorMock.getMolfile.mockResolvedValue('Ketcher\n\n\n  0  0  0  0')
+
+    renderEditor('/structure-editor?cimsId=23')
+
+    await screen.findByText('Glutaraldehyde')
+    fireEvent.click(screen.getByRole('button', { name: 'Initialize editor' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save to CIMS' }))
+
+    expect(await screen.findByText(/Saved canonical structure/)).toBeInTheDocument()
+    expect(api.saveCompoundStructure).toHaveBeenCalledWith(
+      23,
+      'O=CCCCC=O',
+    )
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Search structures' }),
+    )
+    expect(
+      await screen.findByText('No CIMS compounds matched this structure.'),
+    ).toBeInTheDocument()
+    expect(api.searchStructures).toHaveBeenCalledWith({
+      source_smiles: 'O=CCCCC=O',
+      mode: 'SUBSTRUCTURE',
+      threshold: 0.7,
+      limit: 25,
+      offset: 0,
+    })
   })
 })

@@ -9,6 +9,16 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from backend.chemistry.render import render_structure_svg
+from backend.chemistry.search import (
+    StructureSearchCandidate,
+    StructureSearchError,
+    search_structures,
+)
+from backend.chemistry.source import (
+    FINGERPRINT_ALGORITHM,
+    FINGERPRINT_BITS,
+    parse_structure_smiles,
+)
 from backend.importer.contracts import LOCATION_TYPE_VALUES
 from backend.importer.source import user_code_for_row
 from backend.inventory import BottleMoveResult, move_bottle
@@ -45,6 +55,7 @@ from .schemas import (
     DataQualitySummaryRead,
     DepartmentRead,
     BottleFilterOptionsRead,
+    CompoundStructureWrite,
     DiscardBottleRequest,
     InventoryRegistrationCreate,
     InventoryRegistrationRead,
@@ -54,6 +65,9 @@ from .schemas import (
     RegisterInventoryResponse,
     RestoreBottleRequest,
     StagedBottleRead,
+    StructureSearchRequest,
+    StructureSearchResponse,
+    StructureSearchResultRead,
     SupplierRead,
     SubLocationRead,
     UserRead,
@@ -65,6 +79,10 @@ class ResourceNotFoundError(RuntimeError):
 
 
 class InventoryOperationError(RuntimeError):
+    pass
+
+
+class StructureOperationError(RuntimeError):
     pass
 
 
@@ -209,6 +227,195 @@ def get_compound_structure_svg(
         width=width,
         height=height,
     )
+
+
+def save_compound_structure(
+    session: Session,
+    *,
+    cims_id: int,
+    request: CompoundStructureWrite,
+    actor_user_code: str,
+) -> CompoundRead:
+    _require_active_actor(session, actor_user_code)
+    compound = session.scalars(
+        select(Compound)
+        .where(Compound.cims_id == cims_id, Compound.is_active.is_(True))
+        .with_for_update()
+    ).first()
+    if compound is None:
+        raise ResourceNotFoundError(f"Compound {cims_id} was not found.")
+    parsed = parse_structure_smiles(request.source_smiles)
+    if (
+        parsed.parse_status != "VALID"
+        or parsed.canonical_smiles is None
+        or parsed.fingerprint_blob is None
+    ):
+        raise StructureOperationError(
+            parsed.parse_error or "The submitted structure is invalid."
+        )
+    structure = session.scalars(
+        select(CompoundStructure)
+        .where(CompoundStructure.cims_id == cims_id)
+        .with_for_update()
+    ).first()
+    if structure is None:
+        structure = CompoundStructure(cims_id=cims_id)
+        session.add(structure)
+    structure.source_smiles = request.source_smiles
+    structure.canonical_smiles = parsed.canonical_smiles
+    structure.inchi = parsed.inchi
+    structure.inchikey = parsed.inchikey
+    structure.fingerprint_algorithm = FINGERPRINT_ALGORITHM
+    structure.fingerprint_bits = FINGERPRINT_BITS
+    structure.fingerprint_blob = parsed.fingerprint_blob
+    structure.parse_status = "VALID"
+    structure.parse_error = None
+    _flush_structure_mutation(session)
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        raise StructureOperationError(
+            "The structure could not be stored because it conflicts with "
+            "an existing database record."
+        ) from exc
+    return get_compound(session, cims_id)
+
+
+def search_compound_structures(
+    session: Session,
+    *,
+    request: StructureSearchRequest,
+) -> StructureSearchResponse:
+    parsed = parse_structure_smiles(request.source_smiles)
+    if parsed.parse_status != "VALID" or parsed.canonical_smiles is None:
+        raise StructureOperationError(
+            parsed.parse_error or "The structure query is invalid."
+        )
+    records = session.execute(
+        select(
+            CompoundStructure.cims_id,
+            CompoundStructure.canonical_smiles,
+            CompoundStructure.fingerprint_blob,
+            CompoundStructure.fingerprint_algorithm,
+            CompoundStructure.fingerprint_bits,
+        )
+        .join(Compound, Compound.cims_id == CompoundStructure.cims_id)
+        .where(
+            Compound.is_active.is_(True),
+            CompoundStructure.parse_status == "VALID",
+            CompoundStructure.canonical_smiles.is_not(None),
+        )
+    ).all()
+    candidates = [
+        StructureSearchCandidate(
+            cims_id=int(row.cims_id),
+            canonical_smiles=str(row.canonical_smiles),
+            fingerprint_blob=row.fingerprint_blob,
+            fingerprint_algorithm=row.fingerprint_algorithm,
+            fingerprint_bits=(
+                int(row.fingerprint_bits)
+                if row.fingerprint_bits is not None
+                else None
+            ),
+        )
+        for row in records
+    ]
+    try:
+        matches, total = search_structures(
+            parsed_query=parsed,
+            mode=request.mode,
+            candidates=candidates,
+            threshold=request.threshold,
+            limit=request.limit,
+            offset=request.offset,
+        )
+    except StructureSearchError as exc:
+        raise StructureOperationError(str(exc)) from exc
+    compounds = _compound_reads_by_id(
+        session,
+        [match.cims_id for match in matches],
+    )
+    items = []
+    for match in matches:
+        compound = compounds.get(match.cims_id)
+        if compound is None:
+            raise StructureOperationError(
+                f"CIMS {match.cims_id} changed during structure search."
+            )
+        items.append(
+            StructureSearchResultRead.model_validate(
+                {
+                    **compound.model_dump(),
+                    "score": match.score,
+                }
+            )
+        )
+    return StructureSearchResponse(
+        items=items,
+        total=total,
+        limit=request.limit,
+        offset=request.offset,
+        mode=request.mode,
+        query_canonical_smiles=parsed.canonical_smiles,
+        threshold=request.threshold,
+    )
+
+
+def _compound_reads_by_id(
+    session: Session,
+    cims_ids: list[int],
+) -> dict[int, CompoundRead]:
+    if not cims_ids:
+        return {}
+    bottle_counts = (
+        select(
+            Bottle.cims_id.label("cims_id"),
+            func.count().label("bottle_count"),
+        )
+        .where(Bottle.cims_id.in_(cims_ids))
+        .group_by(Bottle.cims_id)
+        .subquery()
+    )
+    records = session.execute(
+        select(
+            Compound,
+            func.coalesce(bottle_counts.c.bottle_count, 0),
+            CompoundStructure.parse_status,
+            CompoundStructure.source_smiles,
+            CompoundStructure.canonical_smiles,
+            CompoundStructure.inchikey,
+            CompoundStructure.parse_error,
+        )
+        .outerjoin(
+            bottle_counts,
+            bottle_counts.c.cims_id == Compound.cims_id,
+        )
+        .outerjoin(
+            CompoundStructure,
+            CompoundStructure.cims_id == Compound.cims_id,
+        )
+        .where(Compound.cims_id.in_(cims_ids))
+    ).all()
+    return {
+        row[0].cims_id: CompoundRead.model_validate(
+            {
+                **_orm_values(row[0]),
+                "bottle_count": int(row[1]),
+                "structure_status": row[2] or "MISSING",
+                "source_smiles": row[3],
+                "canonical_smiles": row[4],
+                "inchikey": row[5],
+                "structure_parse_error": row[6],
+                "structure_image_url": (
+                    f"/api/compounds/{row[0].cims_id}/structure.svg"
+                    if row[2] == "VALID"
+                    else None
+                ),
+            }
+        )
+        for row in records
+    }
 
 
 def list_inventory_registrations(
@@ -1525,6 +1732,17 @@ def _commit_mutation(session: Session) -> None:
         raise InventoryOperationError(
             "The inventory operation conflicts with an existing database "
             "record."
+        ) from exc
+
+
+def _flush_structure_mutation(session: Session) -> None:
+    try:
+        session.flush()
+    except IntegrityError as exc:
+        session.rollback()
+        raise StructureOperationError(
+            "The structure could not be stored because it conflicts with "
+            "an existing database record."
         ) from exc
 
 

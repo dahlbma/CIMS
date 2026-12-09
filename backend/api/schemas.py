@@ -68,6 +68,28 @@ class CompoundRead(ApiModel):
     updated_at: datetime
 
 
+class CompoundStructureWrite(ApiModel):
+    source_smiles: str = Field(min_length=1, max_length=20_000)
+
+
+class StructureSearchRequest(ApiModel):
+    source_smiles: str = Field(min_length=1, max_length=20_000)
+    mode: Literal["EXACT", "SUBSTRUCTURE", "SIMILARITY"] = "SUBSTRUCTURE"
+    threshold: float = Field(default=0.7, ge=0, le=1)
+    limit: int = Field(default=50, ge=1, le=200)
+    offset: int = Field(default=0, ge=0)
+
+
+class StructureSearchResultRead(CompoundRead):
+    score: float | None
+
+
+class StructureSearchResponse(Page[StructureSearchResultRead]):
+    mode: Literal["EXACT", "SUBSTRUCTURE", "SIMILARITY"]
+    query_canonical_smiles: str
+    threshold: float
+
+
 class LocationTypeRead(ApiModel):
     code: str
     display_name: str

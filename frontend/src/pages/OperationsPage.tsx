@@ -379,6 +379,10 @@ export function OperationsPage() {
                 <Link to={`/compounds/${saved.cimsId}`}>
                   Open CIMS {saved.cimsId}
                 </Link>
+                {' · '}
+                <Link to={`/structure-editor?cimsId=${saved.cimsId}`}>
+                  Draw its structure
+                </Link>
               </span>
             </div>
           )}

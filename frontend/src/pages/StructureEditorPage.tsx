@@ -3,20 +3,32 @@ import {
   Check,
   Clipboard,
   FileCode2,
+  Link2,
   RefreshCw,
+  Save,
   Search,
 } from 'lucide-react'
 import { useCallback, useState, type FormEvent } from 'react'
 import type { Ketcher } from 'ketcher-core'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
-import type { Compound } from '../api/types'
+import type {
+  Compound,
+  StructureSearchMode,
+  StructureSearchResponse,
+} from '../api/types'
+import { useAuth } from '../auth/context'
+import { CompoundStructure } from '../components/CompoundStructure'
 import { LazyKetcherEditor } from '../components/LazyKetcherEditor'
 import { PageHeader } from '../components/PageHeader'
+import { Pagination } from '../components/Pagination'
 import { ErrorState, LoadingState } from '../components/States'
 import { useResource } from '../hooks/useResource'
 
+const SEARCH_PAGE_SIZE = 25
+
 export function StructureEditorPage() {
+  const { principal } = useAuth()
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const cimsId = searchParams.get('cimsId')
@@ -30,7 +42,17 @@ export function StructureEditorPage() {
   const [smiles, setSmiles] = useState('')
   const [molfile, setMolfile] = useState('')
   const [isExporting, setIsExporting] = useState(false)
+  const [isSaving, setIsSaving] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [saveMessage, setSaveMessage] = useState<string | null>(null)
+  const [searchMode, setSearchMode] =
+    useState<StructureSearchMode>('SUBSTRUCTURE')
+  const [similarityThreshold, setSimilarityThreshold] = useState('0.70')
+  const [searchResult, setSearchResult] =
+    useState<StructureSearchResponse | null>(null)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchOffset, setSearchOffset] = useState(0)
+  const [isSearching, setIsSearching] = useState(false)
 
   const compound = useResource<Compound | null>(
     () =>
@@ -58,26 +80,126 @@ export function StructureEditorPage() {
     navigate(`/structure-editor?cimsId=${Number(value)}`)
   }
 
-  async function exportStructure() {
+  async function exportStructure(): Promise<{
+    smiles: string
+    molfile: string
+  } | null> {
     if (!ketcher) {
       setEditorError('The editor is still loading.')
-      return
+      return null
     }
     setIsExporting(true)
     setEditorError(null)
+    setSaveMessage(null)
     try {
       const nextSmiles = await ketcher.getSmiles()
       const nextMolfile = await ketcher.getMolfile('v2000')
       setSmiles(nextSmiles)
       setMolfile(nextMolfile)
+      return { smiles: nextSmiles, molfile: nextMolfile }
     } catch (error) {
       setEditorError(
         error instanceof Error
           ? `Unable to export structure: ${error.message}`
           : 'Unable to export the structure.',
       )
+      return null
     } finally {
       setIsExporting(false)
+    }
+  }
+
+  async function readCurrentSmiles(): Promise<string | null> {
+    if (!ketcher) {
+      setEditorError('The editor is still loading.')
+      return null
+    }
+    setIsExporting(true)
+    setEditorError(null)
+    setSaveMessage(null)
+    try {
+      const currentSmiles = await ketcher.getSmiles()
+      setSmiles(currentSmiles)
+      return currentSmiles
+    } catch (error) {
+      setEditorError(
+        error instanceof Error
+          ? `Unable to export SMILES: ${error.message}`
+          : 'Unable to export SMILES.',
+      )
+      return null
+    } finally {
+      setIsExporting(false)
+    }
+  }
+
+  async function saveStructure() {
+    if (!selectedCompound) {
+      setEditorError('Load a CIMS compound before saving a structure.')
+      return
+    }
+    const currentSmiles = await readCurrentSmiles()
+    if (!currentSmiles?.trim()) {
+      setEditorError('Draw or load a structure before saving it.')
+      return
+    }
+    setIsSaving(true)
+    setEditorError(null)
+    setSaveMessage(null)
+    try {
+      const saved = await api.saveCompoundStructure(
+        selectedCompound.cims_id,
+        currentSmiles,
+      )
+      setSaveMessage(
+        `Saved canonical structure ${saved.canonical_smiles} to CIMS ${saved.cims_id}.`,
+      )
+      compound.reload()
+    } catch (error) {
+      setEditorError(
+        error instanceof Error
+          ? error.message
+          : 'The structure could not be saved.',
+      )
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  async function runStructureSearch(
+    offset = 0,
+    existingQuery?: string,
+  ) {
+    let query = existingQuery
+    if (!query) {
+      query = (await readCurrentSmiles()) ?? undefined
+    }
+    if (!query?.trim()) {
+      setEditorError('Draw or load a structure before searching.')
+      return
+    }
+    setIsSearching(true)
+    setEditorError(null)
+    setSaveMessage(null)
+    try {
+      const result = await api.searchStructures({
+        source_smiles: query,
+        mode: searchMode,
+        threshold: Number(similarityThreshold),
+        limit: SEARCH_PAGE_SIZE,
+        offset,
+      })
+      setSearchQuery(query)
+      setSearchOffset(offset)
+      setSearchResult(result)
+    } catch (error) {
+      setEditorError(
+        error instanceof Error
+          ? error.message
+          : 'The structure search could not be completed.',
+      )
+    } finally {
+      setIsSearching(false)
     }
   }
 
@@ -115,17 +237,30 @@ export function StructureEditorPage() {
       <PageHeader
         eyebrow="Chemistry"
         title="Structure editor"
-        description="Draw a molecule or open an existing compound. This view exports structures locally; substructure search is intentionally not enabled yet."
+        description="Draw, standardize, save and search chemical structures against the CIMS catalogue."
         actions={
-          <button
-            className="button button--primary"
-            type="button"
-            onClick={() => void exportStructure()}
-            disabled={!ketcher || isExporting}
-          >
-            <FileCode2 size={16} />
-            {isExporting ? 'Reading structure…' : 'Read structure'}
-          </button>
+          <>
+            <button
+              className="button button--secondary"
+              type="button"
+              onClick={() => void exportStructure()}
+              disabled={!ketcher || isExporting}
+            >
+              <FileCode2 size={16} />
+              {isExporting ? 'Reading structure…' : 'Read structure'}
+            </button>
+            {principal?.role === 'ADMIN' && selectedCompound && (
+              <button
+                className="button button--primary"
+                type="button"
+                onClick={() => void saveStructure()}
+                disabled={!ketcher || isExporting || isSaving}
+              >
+                <Save size={16} />
+                {isSaving ? 'Saving…' : 'Save to CIMS'}
+              </button>
+            )}
+          </>
         }
       />
 
@@ -170,6 +305,12 @@ export function StructureEditorPage() {
         <div className="notice notice--warning">
           <strong>Editor message</strong>
           <span>{editorError}</span>
+        </div>
+      )}
+      {saveMessage && (
+        <div className="notice notice--success">
+          <strong>Structure saved</strong>
+          <span>{saveMessage}</span>
         </div>
       )}
 
@@ -223,6 +364,158 @@ export function StructureEditorPage() {
             {molfile || 'Use “Read structure” to export a Molfile.'}
           </pre>
         </article>
+      </section>
+
+      <section className="card structure-search-card">
+        <div className="card-section-heading">
+          <div className="heading-with-icon">
+            <Link2 size={19} />
+            <div>
+              <span className="eyebrow">CIMS catalogue</span>
+              <h2>Search by drawn structure</h2>
+            </div>
+          </div>
+          {searchResult && (
+            <span className="metric-inline">
+              {searchResult.total.toLocaleString()} matches
+            </span>
+          )}
+        </div>
+        <form
+          className="structure-search-controls"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void runStructureSearch()
+          }}
+        >
+          <label className="field">
+            <span>Search mode</span>
+            <select
+              value={searchMode}
+              onChange={(event) => {
+                setSearchMode(event.target.value as StructureSearchMode)
+                setSearchResult(null)
+              }}
+            >
+              <option value="EXACT">Exact canonical structure</option>
+              <option value="SUBSTRUCTURE">Substructure</option>
+              <option value="SIMILARITY">Morgan similarity</option>
+            </select>
+          </label>
+          {searchMode === 'SIMILARITY' && (
+            <label className="field">
+              <span>Minimum Tanimoto similarity</span>
+              <input
+                type="number"
+                min="0"
+                max="1"
+                step="0.01"
+                value={similarityThreshold}
+                onChange={(event) => {
+                  setSimilarityThreshold(event.target.value)
+                  setSearchResult(null)
+                }}
+              />
+            </label>
+          )}
+          <div className="structure-search-controls__action">
+            <button
+              className="button button--primary"
+              type="submit"
+              disabled={!ketcher || isExporting || isSearching}
+            >
+              <Search size={16} />
+              {isSearching ? 'Searching…' : 'Search structures'}
+            </button>
+          </div>
+          <p className="structure-search-controls__note">
+            Substructure candidates are fingerprint-screened with RDKit and
+            every retained hit is verified with an exact graph match.
+          </p>
+        </form>
+
+        {searchResult && (
+          <>
+            <div className="structure-search-query">
+              <span>{searchResult.mode.replace('_', ' ')}</span>
+              <code>{searchResult.query_canonical_smiles}</code>
+            </div>
+            {searchResult.items.length ? (
+              <>
+                <div className="table-scroll">
+                  <table className="data-table structure-results-table">
+                    <thead>
+                      <tr>
+                        <th>Structure</th>
+                        <th>Compound</th>
+                        <th>CAS</th>
+                        <th>Score</th>
+                        <th>Bottles</th>
+                        <th aria-label="Open compound" />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {searchResult.items.map((result) => (
+                        <tr key={result.cims_id}>
+                          <td>
+                            <CompoundStructure
+                              cimsId={result.cims_id}
+                              status={result.structure_status}
+                            />
+                          </td>
+                          <td>
+                            <Link
+                              className="compound-title-link"
+                              to={`/compounds/${result.cims_id}`}
+                            >
+                              {result.name}
+                            </Link>
+                            <span className="row-note mono">
+                              CIMS {result.cims_id}
+                            </span>
+                          </td>
+                          <td className="mono">
+                            {result.cas_number || '—'}
+                          </td>
+                          <td>
+                            {result.score === null
+                              ? 'Exact'
+                              : `${Math.round(result.score * 100)}%`}
+                          </td>
+                          <td>{result.bottle_count.toLocaleString()}</td>
+                          <td>
+                            <Link
+                              className="table-action"
+                              to={`/compounds/${result.cims_id}`}
+                              aria-label={`Open ${result.name}`}
+                            >
+                              <Search size={15} />
+                            </Link>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <Pagination
+                  total={searchResult.total}
+                  limit={searchResult.limit}
+                  offset={searchOffset}
+                  onChange={(nextOffset) =>
+                    void runStructureSearch(
+                      nextOffset,
+                      searchQuery || searchResult.query_canonical_smiles,
+                    )
+                  }
+                />
+              </>
+            ) : (
+              <div className="structure-search-empty">
+                No CIMS compounds matched this structure.
+              </div>
+            )}
+          </>
+        )}
       </section>
     </div>
   )

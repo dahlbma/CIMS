@@ -9,12 +9,17 @@ npm run dev
 
 The API URL defaults to `http://127.0.0.1:8000/api`. Override it with
 `VITE_API_BASE_URL` when needed. Start the backend with `cims-api`; local
-username/password settings come from the repository-root `.env`.
+username/password settings come from the repository-root `.env`. The CIMS
+frontend uses the fixed URL `http://127.0.0.1:5175`; it will report an error if
+that port is already occupied instead of silently choosing another port.
 
 Ketcher 3.21 powers the `/structure-editor` page. Use Node 24.20 or newer
 when installing and building the frontend. The Ketcher UI and Indigo WASM
 worker are loaded only when the structure editor page is opened; no separate
-chemistry service is required.
+chemistry service is required. Administrators can save valid drawings back to
+the selected CIMS compound. The same page supports paged exact,
+fingerprint-screened substructure and Morgan/Tanimoto similarity search against
+the catalogue.
 
 Administrators see an **Operations** workspace for registering a compound with
 one or more bottles and completing staged barcode-less source rows. Compound
