@@ -1,0 +1,187 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { api } from '../api/client'
+import type { Bottle, BottleEvent } from '../api/types'
+import { AuthContext } from '../auth/context'
+import { renderRoute } from '../test/render'
+import { BottleOperations } from './BottleOperations'
+
+vi.mock('../api/client', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../api/client')>()
+  return {
+    ...original,
+    api: {
+      ...original.api,
+      allSubLocations: vi.fn(),
+      locationTypes: vi.fn(),
+      checkoutBottle: vi.fn(),
+      adjustBottleQuantity: vi.fn(),
+    },
+  }
+})
+
+const bottle: Bottle = {
+  bottle_id: 'B-1',
+  cims_id: 20,
+  compound_name: 'Compound',
+  inventory_registration_id: 8,
+  sub_location_id: 10,
+  sub_location_name: 'A5300',
+  sub_location_kind: 'ROOM',
+  sub_location_barcode: null,
+  sub_location_scanner_label: null,
+  location_type: 'FRIDGE',
+  quantity_value: '10',
+  quantity_unit: 'g',
+  normalized_quantity_value: null,
+  normalized_quantity_unit: null,
+  item_count: 1,
+  supplier_id: null,
+  supplier_name: null,
+  purchaser_reference: null,
+  article_number: null,
+  concentration: null,
+  package_size: null,
+  package_unit: null,
+  quality: null,
+  batch_number: null,
+  expiry_raw: null,
+  expiry_date: null,
+  free_text: null,
+  import_country: null,
+  status: 'AVAILABLE',
+  is_placeholder_id: false,
+  discarded_at: null,
+  discard_reason: null,
+  location_id: 2,
+  location_name: 'A5300',
+  user_code: null,
+  source_year: 2026,
+  source_inventory_id: 100,
+  department_id: 3,
+  department_name: 'CBCS',
+  registration_local_name: 'Local name',
+  registration_comment: null,
+  created_at: '2026-01-01T00:00:00',
+  updated_at: '2026-01-01T00:00:00',
+}
+
+const event: BottleEvent = {
+  id: 1,
+  bottle_id: 'B-1',
+  event_type: 'QUANTITY_ADJUSTED',
+  actor_user_code: 'admin',
+  from_sub_location_id: null,
+  to_sub_location_id: null,
+  previous_status: null,
+  new_status: null,
+  previous_location_type: null,
+  new_location_type: null,
+  quantity_delta: '-2',
+  note: 'Used in assay.',
+  occurred_at: '2026-01-01T00:00:00',
+}
+
+const authValue = {
+  principal: { user_code: 'admin', role: 'ADMIN' as const },
+  isCheckingSession: false,
+  signIn: vi.fn(),
+  signOut: vi.fn(),
+}
+
+describe('BottleOperations', () => {
+  beforeEach(() => {
+    vi.mocked(api.allSubLocations).mockResolvedValue([
+      {
+        id: 10,
+        location_id: 2,
+        name: 'A5300',
+        kind: 'ROOM',
+        source_storage_id: null,
+        source_room_id: 1,
+        barcode: null,
+        user_code: null,
+        scanner_label: null,
+        accepted_location_types: ['FRIDGE'],
+        is_active: true,
+      },
+      {
+        id: 22,
+        location_id: 6,
+        name: 'Administrator',
+        kind: 'USER',
+        source_storage_id: null,
+        source_room_id: null,
+        barcode: 'admin',
+        user_code: 'admin',
+        scanner_label: 'admin',
+        accepted_location_types: [],
+        is_active: true,
+      },
+    ])
+    vi.mocked(api.locationTypes).mockResolvedValue([
+      {
+        code: 'FRIDGE',
+        display_name: 'Fridge',
+        source_label_sv: 'Kyl',
+        is_active: true,
+      },
+    ])
+    vi.mocked(api.checkoutBottle).mockResolvedValue({
+      bottle_id: 'B-1',
+      from_sub_location_id: 10,
+      to_sub_location_id: 22,
+      previous_location_type: 'FRIDGE',
+      new_location_type: 'FRIDGE',
+      location_type_was_assigned: false,
+    })
+    vi.mocked(api.adjustBottleQuantity).mockResolvedValue({
+      bottle: { ...bottle, quantity_value: '8' },
+      event,
+    })
+  })
+
+  it('checks a bottle out and records a quantity adjustment', async () => {
+    const onChanged = vi.fn()
+    renderRoute(
+      <AuthContext.Provider value={authValue}>
+        <BottleOperations bottle={bottle} onChanged={onChanged} />
+      </AuthContext.Provider>,
+    )
+
+    await screen.findByRole('heading', { name: 'Inventory operations' })
+    fireEvent.change(screen.getByLabelText('Destination'), {
+      target: { value: '22' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save placement' }))
+
+    await waitFor(() =>
+      expect(api.checkoutBottle).toHaveBeenCalledWith('B-1', 22),
+    )
+
+    const quantityForm = screen
+      .getByRole('heading', { name: 'Adjust quantity' })
+      .closest('form')
+    if (!quantityForm) throw new Error('Quantity form was not rendered.')
+    const quantity = within(quantityForm)
+    fireEvent.change(quantity.getByLabelText('Quantity'), {
+      target: { value: '8' },
+    })
+    fireEvent.change(quantity.getByLabelText('Mandatory reason'), {
+      target: { value: 'Used in assay.' },
+    })
+    fireEvent.click(
+      quantity.getByRole('button', { name: 'Adjust quantity' }),
+    )
+
+    await waitFor(() =>
+      expect(api.adjustBottleQuantity).toHaveBeenCalledWith(
+        'B-1',
+        '8',
+        'g',
+        'Used in assay.',
+      ),
+    )
+    expect(onChanged).toHaveBeenCalled()
+  })
+})

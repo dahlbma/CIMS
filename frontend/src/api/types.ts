@@ -130,6 +130,78 @@ export type Bottle = {
   updated_at: string
 }
 
+export type InventoryRegistration = {
+  id: number
+  cims_id: number
+  source_year: number | null
+  source_inventory_id: number | null
+  department_id: number
+  department_name: string
+  home_sub_location_id: number
+  home_sub_location_name: string
+  local_name: string | null
+  comment_text: string | null
+  max_stored_quantity_value: string | null
+  max_stored_quantity_unit: string | null
+  discarded_at: string | null
+  bottle_count: number
+  created_at: string
+  updated_at: string
+}
+
+export type BottleCreate = {
+  bottle_id: string
+  sub_location_id: number
+  location_type: string
+  quantity_value?: string | null
+  quantity_unit?: string | null
+  item_count?: number | null
+  supplier_id?: number | null
+  purchaser_reference?: string | null
+  article_number?: string | null
+  concentration?: string | null
+  package_size?: string | null
+  package_unit?: string | null
+  quality?: string | null
+  batch_number?: string | null
+  expiry_date?: string | null
+  free_text?: string | null
+  import_country?: string | null
+}
+
+export type InventoryRegistrationCreate = {
+  department_id: number
+  home_sub_location_id: number
+  local_name?: string | null
+  comment_text?: string | null
+  max_stored_quantity_value?: string | null
+  max_stored_quantity_unit?: string | null
+}
+
+export type RegisterCompoundRequest = {
+  name: string
+  name_prefix?: string | null
+  cas_number?: string | null
+  ec_number?: string | null
+  reach_number?: string | null
+  index_number?: string | null
+  internal_references?: string | null
+  molecular_weight?: string | null
+  registration: InventoryRegistrationCreate
+  bottles: BottleCreate[]
+}
+
+export type AddBottlesRequest = {
+  inventory_registration_id: number
+  bottles: BottleCreate[]
+}
+
+export type RegisterInventoryResponse = {
+  cims_id: number
+  inventory_registration_id: number
+  bottle_ids: string[]
+}
+
 export type BottleEventType =
   | 'IMPORTED'
   | 'REGISTERED'
@@ -157,6 +229,44 @@ export type BottleEvent = {
   quantity_delta: string | null
   note: string | null
   occurred_at: string
+}
+
+export type BottleMutation = {
+  bottle: Bottle
+  event: BottleEvent
+}
+
+export type BottleMoveResult = {
+  bottle_id: string
+  from_sub_location_id: number
+  to_sub_location_id: number
+  previous_location_type: string | null
+  new_location_type: string | null
+  location_type_was_assigned: boolean
+}
+
+export type StagedBottle = {
+  id: number
+  import_batch_id: number
+  source_row_number: number
+  source_year: number | null
+  source_inventory_id: number | null
+  source_transaction_id: number | null
+  source_record_type: string | null
+  candidate_bottle_id: string | null
+  cims_id: number | null
+  compound_name: string | null
+  inventory_registration_id: number | null
+  validation_status:
+    | 'PENDING'
+    | 'VALID'
+    | 'WARNING'
+    | 'ERROR'
+    | 'IMPORTED'
+    | 'SKIPPED'
+  validation_messages: Array<Record<string, unknown>> | null
+  raw_row: Record<string, unknown>
+  created_at: string
 }
 
 export type Department = {

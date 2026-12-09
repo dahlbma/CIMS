@@ -10,6 +10,7 @@ import {
 import { Link, useParams } from 'react-router-dom'
 import { api } from '../api/client'
 import { StatusBadge, TypeBadge } from '../components/Badges'
+import { BottleOperations } from '../components/BottleOperations'
 import { PageHeader } from '../components/PageHeader'
 import { ErrorState, LoadingState } from '../components/States'
 import { useResource } from '../hooks/useResource'
@@ -216,6 +217,14 @@ export function BottleDetailPage() {
           )}
         </article>
       </section>
+
+      <BottleOperations
+        bottle={item}
+        onChanged={() => {
+          bottle.reload()
+          events.reload()
+        }}
+      />
 
       <section className="card timeline-card">
         <div className="card-section-heading">

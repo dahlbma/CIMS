@@ -6,7 +6,13 @@ from typing import Iterable
 from sqlalchemy import select, text
 from sqlalchemy.engine import Connection
 
-from .models import Bottle, SubLocation, SubLocationLocationType, User
+from .models import (
+    Bottle,
+    Location,
+    SubLocation,
+    SubLocationLocationType,
+    User,
+)
 
 
 class BottleMoveError(RuntimeError):
@@ -31,16 +37,19 @@ def resolve_move_location_type(
     requested_location_type: str | None = None,
 ) -> tuple[str | None, bool]:
     if destination_kind == "USER":
-        if requested_location_type is not None and (
-            current_location_type is not None
+        if requested_location_type is not None and current_location_type is None:
+            raise BottleMoveError(
+                "Checkout to a user cannot classify an unclassified bottle; "
+                "classify it at a compatible physical destination first."
+            )
+        if (
+            requested_location_type is not None
             and requested_location_type != current_location_type
         ):
             raise BottleMoveError(
                 "A classified bottle cannot change location_type as part of "
                 "a move."
             )
-        if requested_location_type is not None and current_location_type is None:
-            return requested_location_type, True
         return current_location_type, False
 
     if destination_kind not in {"ROOM", "STORAGE"}:
@@ -83,6 +92,7 @@ def move_bottle(
     destination_id: int,
     actor_user_code: str | None = None,
     requested_location_type: str | None = None,
+    required_destination_kind: str | None = None,
 ) -> BottleMoveResult:
     if actor_user_code is not None:
         actor_exists = connection.execute(
@@ -115,10 +125,12 @@ def move_bottle(
         raise BottleMoveError("The bottle is already at this sub-location.")
 
     destination = connection.execute(
-        select(SubLocation.id, SubLocation.kind)
+        select(SubLocation.id, SubLocation.kind, SubLocation.user_code)
+        .join(Location, Location.id == SubLocation.location_id)
         .where(
             SubLocation.id == destination_id,
             SubLocation.is_active.is_(True),
+            Location.is_active.is_(True),
         )
         .with_for_update()
     ).mappings().first()
@@ -128,6 +140,31 @@ def move_bottle(
         )
 
     destination_kind = str(destination["kind"])
+    if (
+        destination_kind == "USER"
+        and connection.execute(
+            select(User.user_code).where(
+                User.user_code == destination["user_code"],
+                User.is_active.is_(True),
+            )
+        ).first()
+        is None
+    ):
+        raise BottleMoveError(
+            "The destination user does not exist or is inactive."
+        )
+    if (
+        required_destination_kind == "USER"
+        and destination_kind != "USER"
+    ):
+        raise BottleMoveError("Checkout requires a USER destination.")
+    if (
+        required_destination_kind == "PHYSICAL"
+        and destination_kind == "USER"
+    ):
+        raise BottleMoveError(
+            "Check-in requires a ROOM or STORAGE destination."
+        )
     if requested_location_type is not None:
         requested_type_exists = connection.execute(
             text(

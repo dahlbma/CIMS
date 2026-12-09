@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Generic, Literal, TypeVar
+from typing import Any, Generic, Literal, TypeVar
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 ResponseItem = TypeVar("ResponseItem")
@@ -113,6 +113,102 @@ class UserRead(ApiModel):
     updated_at: datetime
 
 
+class InventoryRegistrationCreate(ApiModel):
+    department_id: int = Field(gt=0)
+    home_sub_location_id: int = Field(gt=0)
+    local_name: str | None = Field(default=None, max_length=1024)
+    comment_text: str | None = Field(default=None, max_length=20_000)
+    max_stored_quantity_value: Decimal | None = Field(default=None, ge=0)
+    max_stored_quantity_unit: str | None = Field(
+        default=None,
+        max_length=20,
+    )
+
+    @model_validator(mode="after")
+    def validate_max_quantity_pair(self) -> InventoryRegistrationCreate:
+        has_value = self.max_stored_quantity_value is not None
+        has_unit = self.max_stored_quantity_unit is not None
+        if has_value != has_unit:
+            raise ValueError(
+                "max_stored_quantity_value and "
+                "max_stored_quantity_unit must be supplied together."
+            )
+        return self
+
+
+class InventoryRegistrationRead(ApiModel):
+    id: int
+    cims_id: int
+    source_year: int | None
+    source_inventory_id: int | None
+    department_id: int
+    department_name: str
+    home_sub_location_id: int
+    home_sub_location_name: str
+    local_name: str | None
+    comment_text: str | None
+    max_stored_quantity_value: Decimal | None
+    max_stored_quantity_unit: str | None
+    discarded_at: date | None
+    bottle_count: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class BottleCreate(ApiModel):
+    bottle_id: str = Field(min_length=1, max_length=64)
+    sub_location_id: int = Field(gt=0)
+    location_type: str = Field(min_length=1, max_length=48)
+    quantity_value: Decimal | None = Field(default=None, ge=0)
+    quantity_unit: str | None = Field(default=None, max_length=20)
+    item_count: int | None = Field(default=None, ge=0)
+    supplier_id: int | None = Field(default=None, gt=0)
+    purchaser_reference: str | None = Field(default=None, max_length=255)
+    article_number: str | None = Field(default=None, max_length=255)
+    concentration: str | None = Field(default=None, max_length=255)
+    package_size: str | None = Field(default=None, max_length=128)
+    package_unit: str | None = Field(default=None, max_length=32)
+    quality: str | None = Field(default=None, max_length=255)
+    batch_number: str | None = Field(default=None, max_length=255)
+    expiry_date: date | None = None
+    free_text: str | None = Field(default=None, max_length=20_000)
+    import_country: str | None = Field(default=None, max_length=128)
+
+    @model_validator(mode="after")
+    def validate_quantity_pair(self) -> BottleCreate:
+        has_value = self.quantity_value is not None
+        has_unit = self.quantity_unit is not None
+        if has_value != has_unit:
+            raise ValueError(
+                "quantity_value and quantity_unit must be supplied together."
+            )
+        return self
+
+
+class RegisterCompoundRequest(ApiModel):
+    name: str = Field(min_length=1, max_length=512)
+    name_prefix: str | None = Field(default=None, max_length=256)
+    cas_number: str | None = Field(default=None, max_length=64)
+    ec_number: str | None = Field(default=None, max_length=64)
+    reach_number: str | None = Field(default=None, max_length=128)
+    index_number: str | None = Field(default=None, max_length=64)
+    internal_references: str | None = Field(default=None, max_length=20_000)
+    molecular_weight: Decimal | None = Field(default=None, ge=0)
+    registration: InventoryRegistrationCreate
+    bottles: list[BottleCreate] = Field(min_length=1, max_length=100)
+
+
+class AddBottlesRequest(ApiModel):
+    inventory_registration_id: int = Field(gt=0)
+    bottles: list[BottleCreate] = Field(min_length=1, max_length=100)
+
+
+class RegisterInventoryResponse(ApiModel):
+    cims_id: int
+    inventory_registration_id: int
+    bottle_ids: list[str]
+
+
 class BottleRead(ApiModel):
     bottle_id: str
     cims_id: int
@@ -196,6 +292,10 @@ class MoveBottleRequest(ApiModel):
     )
 
 
+class CheckoutBottleRequest(ApiModel):
+    destination_id: int = Field(gt=0)
+
+
 class BottleMoveResponse(ApiModel):
     bottle_id: str
     from_sub_location_id: int
@@ -203,6 +303,60 @@ class BottleMoveResponse(ApiModel):
     previous_location_type: str | None
     new_location_type: str | None
     location_type_was_assigned: bool
+
+
+class DiscardBottleRequest(ApiModel):
+    reason: str = Field(min_length=1, max_length=20_000)
+    discarded_at: date | None = None
+
+
+class RestoreBottleRequest(ApiModel):
+    reason: str = Field(min_length=1, max_length=20_000)
+
+
+class AdjustBottleQuantityRequest(ApiModel):
+    quantity_value: Decimal = Field(ge=0)
+    quantity_unit: str | None = Field(default=None, min_length=1, max_length=20)
+    reason: str = Field(min_length=1, max_length=20_000)
+
+
+class ChangeBottleLocationTypeRequest(ApiModel):
+    location_type: str = Field(min_length=1, max_length=48)
+    reason: str = Field(min_length=1, max_length=20_000)
+
+
+class CompleteStagedBottleRequest(ApiModel):
+    bottle_id: str = Field(min_length=1, max_length=64)
+    location_type: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=48,
+    )
+
+
+class BottleMutationResponse(ApiModel):
+    bottle: BottleRead
+    event: BottleEventRead
+
+
+class StagedBottleRead(ApiModel):
+    id: int
+    import_batch_id: int
+    source_row_number: int
+    source_year: int | None
+    source_inventory_id: int | None
+    source_transaction_id: int | None
+    source_record_type: str | None
+    candidate_bottle_id: str | None
+    cims_id: int | None
+    compound_name: str | None
+    inventory_registration_id: int | None
+    validation_status: Literal[
+        "PENDING", "VALID", "WARNING", "ERROR", "IMPORTED", "SKIPPED"
+    ]
+    validation_messages: list[dict[str, Any]] | None
+    raw_row: dict[str, Any]
+    created_at: datetime
 
 
 class DepartmentRead(ApiModel):

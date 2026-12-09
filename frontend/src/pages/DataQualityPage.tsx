@@ -29,6 +29,7 @@ export function DataQualityPage() {
       description: `${summary.staged_bottles} bottle rows remain staged in total.`,
       icon: Barcode,
       tone: 'amber',
+      to: '/operations',
     },
     {
       label: 'Missing structures',

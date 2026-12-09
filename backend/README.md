@@ -103,9 +103,11 @@ export CIMS_API_KEYS='{"change-me":{"user_code":"r1699","role":"ADMIN"}}'
 ```
 
 `READER` tokens can use catalog/list/detail routes. `ADMIN` tokens can also
-use user administration and mutation routes. Missing authentication
-configuration fails closed with HTTP 503; missing or invalid bearer tokens
-return HTTP 401 and insufficient roles return HTTP 403.
+use user administration and mutation routes. Every administrator mutation
+locks and revalidates the current bottle, placement and accepted location
+types in the database before updating the audit event and inventory row.
+Missing authentication configuration fails closed with HTTP 503; missing or
+invalid bearer tokens return HTTP 401 and insufficient roles return HTTP 403.
 
 For the Phase 3 browser login, configure a local username/password in the
 ignored root `.env`:
@@ -128,8 +130,14 @@ Basic endpoints include:
 - `GET /api/health` and `GET /api/me`.
 - Compounds, bottles, bottle events, locations, sub-locations and location
   types.
+- Inventory registrations plus staged barcode-less bottle rows.
+- Compound and bottle registration for administrators.
+- Move, checkout, check-in, discard/restore, quantity adjustment and explicit
+  location-type operations for administrators.
 - `GET /api/users` for administrators.
-- `POST /api/bottles/{bottle_id}/move` for administrators.
+- `POST /api/staged-bottles/{id}/complete` materializes a source row only
+  after a real barcode is supplied; `TMP-*` candidate IDs are never live
+  bottle primary keys.
 
 ## React inventory UI
 

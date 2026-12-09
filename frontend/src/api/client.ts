@@ -1,15 +1,22 @@
 import type {
+  AddBottlesRequest,
   Bottle,
   BottleEvent,
   BottleFilterOptions,
   BottleFilters,
+  BottleMoveResult,
+  BottleMutation,
   Compound,
   DataQuality,
+  InventoryRegistration,
   Location,
   LocationType,
   LoginResponse,
   Page,
   Principal,
+  RegisterCompoundRequest,
+  RegisterInventoryResponse,
+  StagedBottle,
   SubLocation,
 } from './types'
 
@@ -163,6 +170,29 @@ export const api = {
     )
   },
 
+  compoundRegistrations(cimsId: number) {
+    return request<InventoryRegistration[]>(
+      `/compounds/${cimsId}/registrations`,
+    )
+  },
+
+  registerCompound(payload: RegisterCompoundRequest) {
+    return request<RegisterInventoryResponse>('/compounds', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  addCompoundBottles(cimsId: number, payload: AddBottlesRequest) {
+    return request<RegisterInventoryResponse>(
+      `/compounds/${cimsId}/bottles`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    )
+  },
+
   bottles(
     limit = 50,
     offset = 0,
@@ -184,6 +214,137 @@ export const api = {
         limit,
         offset,
       ),
+    )
+  },
+
+  moveBottle(
+    bottleId: string,
+    payload: {
+      destination_id: number
+      requested_location_type?: string
+    },
+  ) {
+    return request<BottleMoveResult>(
+      `/bottles/${encodeURIComponent(bottleId)}/move`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    )
+  },
+
+  checkoutBottle(bottleId: string, destinationId: number) {
+    return request<BottleMoveResult>(
+      `/bottles/${encodeURIComponent(bottleId)}/checkout`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ destination_id: destinationId }),
+      },
+    )
+  },
+
+  checkinBottle(
+    bottleId: string,
+    destinationId: number,
+    requestedLocationType?: string,
+  ) {
+    return request<BottleMoveResult>(
+      `/bottles/${encodeURIComponent(bottleId)}/checkin`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          destination_id: destinationId,
+          requested_location_type: requestedLocationType || undefined,
+        }),
+      },
+    )
+  },
+
+  discardBottle(bottleId: string, reason: string, discardedAt?: string) {
+    return request<BottleMutation>(
+      `/bottles/${encodeURIComponent(bottleId)}/discard`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          reason,
+          discarded_at: discardedAt || undefined,
+        }),
+      },
+    )
+  },
+
+  restoreBottle(bottleId: string, reason: string) {
+    return request<BottleMutation>(
+      `/bottles/${encodeURIComponent(bottleId)}/restore`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      },
+    )
+  },
+
+  adjustBottleQuantity(
+    bottleId: string,
+    quantityValue: string,
+    quantityUnit: string | undefined,
+    reason: string,
+  ) {
+    return request<BottleMutation>(
+      `/bottles/${encodeURIComponent(bottleId)}/quantity`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          quantity_value: quantityValue,
+          quantity_unit: quantityUnit || undefined,
+          reason,
+        }),
+      },
+    )
+  },
+
+  changeBottleLocationType(
+    bottleId: string,
+    locationType: string,
+    reason: string,
+  ) {
+    return request<BottleMutation>(
+      `/bottles/${encodeURIComponent(bottleId)}/location-type`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          location_type: locationType,
+          reason,
+        }),
+      },
+    )
+  },
+
+  stagedBottles(limit = 100, offset = 0) {
+    return request<Page<StagedBottle>>(
+      withPage('/staged-bottles', limit, offset),
+    )
+  },
+
+  allStagedBottles() {
+    return getAllPages((limit, offset) =>
+      this.stagedBottles(limit, offset),
+    )
+  },
+
+  completeStagedBottle(
+    stagingRowId: number,
+    bottleId: string,
+    locationType?: string,
+  ) {
+    return request<BottleMutation>(
+      `/staged-bottles/${stagingRowId}/complete`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          bottle_id: bottleId,
+          location_type: locationType || undefined,
+        }),
+      },
     )
   },
 

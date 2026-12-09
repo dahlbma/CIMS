@@ -1,9 +1,19 @@
-import { ArrowLeft, Atom, Boxes, Dna, ExternalLink } from 'lucide-react'
+import {
+  ArrowLeft,
+  Atom,
+  Boxes,
+  Dna,
+  ExternalLink,
+  PackagePlus,
+  X,
+} from 'lucide-react'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api } from '../api/client'
+import { useAuth } from '../auth/context'
 import { StructureBadge } from '../components/Badges'
 import { BottleTable } from '../components/BottleTable'
+import { AddBottlePanel } from '../components/AddBottlePanel'
 import { CompoundStructure } from '../components/CompoundStructure'
 import { PageHeader } from '../components/PageHeader'
 import { Pagination } from '../components/Pagination'
@@ -12,7 +22,9 @@ import { useResource } from '../hooks/useResource'
 
 export function CompoundDetailPage() {
   const cimsId = Number(useParams<{ cimsId: string }>().cimsId)
+  const { principal } = useAuth()
   const [offset, setOffset] = useState(0)
+  const [showAddBottle, setShowAddBottle] = useState(false)
   const compound = useResource(() => api.compound(cimsId), [cimsId])
   const bottles = useResource(
     () => api.compoundBottles(cimsId, 50, offset),
@@ -45,6 +57,16 @@ export function CompoundDetailPage() {
         actions={
           <>
             <StructureBadge status={compound.data.structure_status} />
+            {principal?.role === 'ADMIN' && (
+              <button
+                className="button button--secondary"
+                type="button"
+                onClick={() => setShowAddBottle((current) => !current)}
+              >
+                {showAddBottle ? <X size={16} /> : <PackagePlus size={16} />}
+                {showAddBottle ? 'Close form' : 'Add bottle'}
+              </button>
+            )}
             <Link
               className="button button--secondary"
               to={`/structure-editor?cimsId=${compound.data.cims_id}`}
@@ -55,6 +77,16 @@ export function CompoundDetailPage() {
           </>
         }
       />
+
+      {showAddBottle && (
+        <AddBottlePanel
+          cimsId={cimsId}
+          onAdded={() => {
+            compound.reload()
+            bottles.reload()
+          }}
+        />
+      )}
 
       <section className="compound-overview">
         <div className="card structure-card">

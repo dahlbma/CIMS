@@ -1,6 +1,6 @@
 # CIMS React desktop UI
 
-The Phase 3 desktop interface uses React, TypeScript and Vite.
+The desktop interface uses React, TypeScript and Vite for CIMS Phases 3 and 4.
 
 ```bash
 npm install
@@ -15,6 +15,13 @@ Ketcher 3.21 powers the `/structure-editor` page. Use Node 24.20 or newer
 when installing and building the frontend. The Ketcher UI and Indigo WASM
 worker are loaded only when the structure editor page is opened; no separate
 chemistry service is required.
+
+Administrators see an **Operations** workspace for registering a compound with
+one or more bottles and completing staged barcode-less source rows. Compound
+detail pages can add bottles to an existing registration. Bottle detail pages
+provide compatible moves, checkout/check-in, quantity adjustment, explicit
+location-type changes and discard/restore; every action records a mandatory
+server-side audit event where required.
 
 ```bash
 npm test

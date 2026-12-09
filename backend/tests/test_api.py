@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
@@ -20,6 +20,8 @@ from backend.models import (
     Compound,
     CompoundStructure,
     Department,
+    ImportBatch,
+    ImportStagingRow,
     InventoryRegistration,
     Location,
     LocationType,
@@ -155,7 +157,11 @@ def client() -> Iterator[TestClient]:
             sub_location_id=fridge.id,
             location_type="FRIDGE",
         )
-        session.add(fridge_compatibility)
+        room_compatibility = SubLocationLocationType(
+            sub_location_id=room.id,
+            location_type="FRIDGE",
+        )
+        session.add_all([fridge_compatibility, room_compatibility])
         session.commit()
 
     login_api_credential = ApiCredential(
@@ -348,6 +354,305 @@ def test_admin_moves_and_classifies_bottle_atomically(
     assert events.json()["total"] == 1
     assert events.json()["items"][0]["previous_location_type"] is None
     assert events.json()["items"][0]["new_location_type"] == "FRIDGE"
+
+
+def test_checkout_preserves_null_location_type(client: TestClient) -> None:
+    sub_locations = client.get(
+        "/api/sub-locations",
+        headers={"Authorization": "Bearer admin-token"},
+    )
+    user_id = next(
+        item["id"]
+        for item in sub_locations.json()["items"]
+        if item["kind"] == "USER"
+    )
+
+    response = client.post(
+        "/api/bottles/B500/checkout",
+        headers={"Authorization": "Bearer admin-token"},
+        json={"destination_id": user_id},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["new_location_type"] is None
+    assert response.json()["location_type_was_assigned"] is False
+    bottle = client.get(
+        "/api/bottles/B500",
+        headers={"Authorization": "Bearer admin-token"},
+    )
+    assert bottle.json()["status"] == "CHECKED_OUT"
+    assert bottle.json()["location_type"] is None
+
+    fridge_id = next(
+        item["id"]
+        for item in sub_locations.json()["items"]
+        if item["kind"] == "STORAGE"
+    )
+    checked_in = client.post(
+        "/api/bottles/B500/checkin",
+        headers={"Authorization": "Bearer admin-token"},
+        json={"destination_id": fridge_id},
+    )
+    assert checked_in.status_code == 200, checked_in.text
+    assert checked_in.json()["new_location_type"] == "FRIDGE"
+    assert checked_in.json()["location_type_was_assigned"] is True
+    events = client.get(
+        "/api/bottles/B500/events",
+        headers={"Authorization": "Bearer admin-token"},
+    ).json()["items"]
+    assert [event["event_type"] for event in events] == [
+        "CHECKED_IN",
+        "CHECKED_OUT",
+    ]
+
+
+def test_admin_registers_compound_and_adds_bottles(
+    client: TestClient,
+) -> None:
+    admin_headers = {"Authorization": "Bearer admin-token"}
+    options = client.get(
+        "/api/bottle-filter-options",
+        headers=admin_headers,
+    ).json()
+    sub_locations = client.get(
+        "/api/sub-locations",
+        headers=admin_headers,
+    ).json()["items"]
+    room_id = next(
+        item["id"] for item in sub_locations if item["kind"] == "ROOM"
+    )
+    fridge_id = next(
+        item["id"] for item in sub_locations if item["kind"] == "STORAGE"
+    )
+    department_id = options["departments"][0]["id"]
+
+    created = client.post(
+        "/api/compounds",
+        headers=admin_headers,
+        json={
+            "name": "New reagent",
+            "cas_number": "123-45-6",
+            "registration": {
+                "department_id": department_id,
+                "home_sub_location_id": room_id,
+                "local_name": "New reagent local",
+            },
+            "bottles": [
+                {
+                    "bottle_id": "NEW-001",
+                    "sub_location_id": fridge_id,
+                    "location_type": "FRIDGE",
+                    "quantity_value": "250",
+                    "quantity_unit": "ml",
+                }
+            ],
+        },
+    )
+
+    assert created.status_code == 201, created.text
+    cims_id = created.json()["cims_id"]
+    registration_id = created.json()["inventory_registration_id"]
+    assert created.json()["bottle_ids"] == ["NEW-001"]
+    registrations = client.get(
+        f"/api/compounds/{cims_id}/registrations",
+        headers=admin_headers,
+    )
+    assert registrations.status_code == 200
+    assert registrations.json()[0]["id"] == registration_id
+    assert registrations.json()[0]["bottle_count"] == 1
+
+    added = client.post(
+        f"/api/compounds/{cims_id}/bottles",
+        headers=admin_headers,
+        json={
+            "inventory_registration_id": registration_id,
+            "bottles": [
+                {
+                    "bottle_id": "NEW-002",
+                    "sub_location_id": fridge_id,
+                    "location_type": "FRIDGE",
+                    "quantity_value": "100",
+                    "quantity_unit": "ml",
+                }
+            ],
+        },
+    )
+    assert added.status_code == 201, added.text
+    bottle = client.get(
+        "/api/bottles/NEW-002",
+        headers=admin_headers,
+    )
+    events = client.get(
+        "/api/bottles/NEW-002/events",
+        headers=admin_headers,
+    )
+    assert bottle.json()["inventory_registration_id"] == registration_id
+    assert events.json()["items"][0]["event_type"] == "REGISTERED"
+
+
+def test_admin_runs_bottle_state_operations_with_audit_events(
+    client: TestClient,
+) -> None:
+    admin_headers = {"Authorization": "Bearer admin-token"}
+    classified = client.post(
+        "/api/bottles/B500/location-type",
+        headers=admin_headers,
+        json={
+            "location_type": "FRIDGE",
+            "reason": "Reviewed source placement.",
+        },
+    )
+    assert classified.status_code == 200, classified.text
+    assert classified.json()["event"]["event_type"] == "LOCATION_TYPE_CHANGED"
+
+    adjusted = client.post(
+        "/api/bottles/B500/quantity",
+        headers=admin_headers,
+        json={
+            "quantity_value": "8.5",
+            "quantity_unit": "g",
+            "reason": "Used in assay.",
+        },
+    )
+    assert adjusted.status_code == 200, adjusted.text
+    assert adjusted.json()["bottle"]["quantity_value"] == "8.5"
+    assert adjusted.json()["event"]["quantity_delta"] == "-1.500000"
+
+    discarded = client.post(
+        "/api/bottles/B500/discard",
+        headers=admin_headers,
+        json={"reason": "Bottle damaged."},
+    )
+    assert discarded.status_code == 200, discarded.text
+    assert discarded.json()["bottle"]["status"] == "DISCARDED"
+
+    restored = client.post(
+        "/api/bottles/B500/restore",
+        headers=admin_headers,
+        json={"reason": "Replacement cap confirmed."},
+    )
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["bottle"]["status"] == "AVAILABLE"
+    assert restored.json()["bottle"]["discard_reason"] is None
+
+    events = client.get(
+        "/api/bottles/B500/events",
+        headers=admin_headers,
+    ).json()["items"]
+    assert [event["event_type"] for event in events] == [
+        "RESTORED",
+        "DISCARDED",
+        "QUANTITY_ADJUSTED",
+        "LOCATION_TYPE_CHANGED",
+    ]
+
+
+def test_reader_cannot_run_inventory_operations(client: TestClient) -> None:
+    response = client.post(
+        "/api/bottles/B500/discard",
+        headers={"Authorization": "Bearer reader-token"},
+        json={"reason": "Not permitted."},
+    )
+
+    assert response.status_code == 403
+
+
+def test_admin_completes_barcode_less_staged_bottle(
+    client: TestClient,
+) -> None:
+    with Session(client.app.state.engine) as session:
+        registration = session.scalars(
+            select(InventoryRegistration).where(
+                InventoryRegistration.source_inventory_id == 1001
+            )
+        ).one()
+        batch = ImportBatch(
+            source_file_name="staged.csv",
+            source_file_type="CSV",
+            file_sha256="a" * 64,
+            source_year=2026,
+            status="IMPORTED",
+        )
+        session.add(batch)
+        session.flush()
+        row = ImportStagingRow(
+            import_batch_id=batch.id,
+            source_row_number=99,
+            source_year=2026,
+            source_inventory_id=1001,
+            source_transaction_id=2999,
+            source_record_type="Inventering",
+            record_kind="BOTTLE",
+            raw_row={
+                "Year": "2026",
+                "Inventoryid": "1001",
+                "Klaraid": "500",
+                "Orgid": "727",
+                "Roomid": "1",
+                "Room": "A5300",
+                "RoomBarcodeId": "",
+                "floor": "A5",
+                "Storageid": "",
+                "Storage": "",
+                "StorageBarcodeId": "",
+                "Supplierid": "",
+                "transid": "2999",
+                "transtyp": "Inventering",
+                "Egenskap": "",
+                "amount": "12.5",
+                "unit": "g",
+                "normalisedamount": "",
+                "normalicedunit": "",
+                "antal": "1",
+                "Beställare": "",
+                "artnr": "",
+                "conc": "",
+                "pack_size": "",
+                "pack_unit": "",
+                "quality": "",
+                "batch": "",
+                "bastfore": "0",
+                "Fritext": "Complete after barcode scan",
+                "Importland": "",
+                "Discarded": "",
+                "kasserad": "",
+            },
+            validation_status="WARNING",
+            cims_id=500,
+            inventory_registration_id=registration.id,
+        )
+        session.add(row)
+        session.commit()
+        staging_row_id = row.id
+
+    admin_headers = {"Authorization": "Bearer admin-token"}
+    staged = client.get("/api/staged-bottles", headers=admin_headers)
+    assert staged.status_code == 200
+    assert staged.json()["total"] == 1
+    assert staged.json()["items"][0]["candidate_bottle_id"] == "TMP-2999"
+
+    rejected_placeholder = client.post(
+        f"/api/staged-bottles/{staging_row_id}/complete",
+        headers=admin_headers,
+        json={"bottle_id": "TMP-2999"},
+    )
+    assert rejected_placeholder.status_code == 409
+
+    completed = client.post(
+        f"/api/staged-bottles/{staging_row_id}/complete",
+        headers=admin_headers,
+        json={"bottle_id": "SCANNED-2999"},
+    )
+
+    assert completed.status_code == 200, completed.text
+    assert completed.json()["bottle"]["bottle_id"] == "SCANNED-2999"
+    assert completed.json()["bottle"]["location_type"] == "FRIDGE"
+    assert completed.json()["bottle"]["quantity_value"] == "12.5"
+    assert completed.json()["event"]["event_type"] == "REGISTERED"
+    assert (
+        client.get("/api/staged-bottles", headers=admin_headers).json()["total"]
+        == 0
+    )
 
 
 def test_structure_image_endpoint_requires_auth_and_returns_svg(

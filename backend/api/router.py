@@ -21,13 +21,21 @@ from .auth import (
 )
 from .dependencies import get_session
 from .schemas import (
+    AddBottlesRequest,
+    AdjustBottleQuantityRequest,
     BottleEventRead,
     BottleFilterOptionsRead,
     BottleMoveResponse,
+    BottleMutationResponse,
     BottleRead,
+    ChangeBottleLocationTypeRequest,
+    CheckoutBottleRequest,
+    CompleteStagedBottleRequest,
     CompoundRead,
     DataQualityRead,
+    DiscardBottleRequest,
     HealthResponse,
+    InventoryRegistrationRead,
     LocationRead,
     LocationTypeRead,
     LoginRequest,
@@ -35,11 +43,21 @@ from .schemas import (
     MoveBottleRequest,
     Page,
     PrincipalResponse,
+    RegisterCompoundRequest,
+    RegisterInventoryResponse,
+    RestoreBottleRequest,
+    StagedBottleRead,
     SubLocationRead,
     UserRead,
 )
 from .services import (
+    InventoryOperationError,
     ResourceNotFoundError,
+    add_compound_bottles,
+    adjust_inventory_bottle_quantity,
+    change_inventory_bottle_location_type,
+    complete_staged_bottle,
+    discard_inventory_bottle,
     get_bottle,
     get_compound,
     get_compound_structure_svg,
@@ -48,11 +66,15 @@ from .services import (
     list_bottle_events,
     list_bottles,
     list_compounds,
+    list_inventory_registrations,
     list_location_types,
     list_locations,
+    list_staged_bottles,
     list_sub_locations,
     list_users,
     move_inventory_bottle,
+    register_compound_inventory,
+    restore_inventory_bottle,
 )
 
 
@@ -137,6 +159,30 @@ def compounds(
     return Page(items=items, total=total, limit=limit, offset=offset)
 
 
+@router.post(
+    "/compounds",
+    response_model=RegisterInventoryResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def register_compound(
+    request: RegisterCompoundRequest,
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(require_admin),
+) -> RegisterInventoryResponse:
+    try:
+        return register_compound_inventory(
+            session,
+            request=request,
+            actor_user_code=principal.user_code,
+        )
+    except InventoryOperationError as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+
+
 @router.get("/compounds/{cims_id}", response_model=CompoundRead)
 def compound(
     cims_id: int,
@@ -181,6 +227,24 @@ def compound_structure_image(
 
 
 @router.get(
+    "/compounds/{cims_id}/registrations",
+    response_model=list[InventoryRegistrationRead],
+)
+def compound_registrations(
+    cims_id: int,
+    session: Session = Depends(get_session),
+    _: Principal = Depends(require_reader),
+) -> list[InventoryRegistrationRead]:
+    try:
+        return list_inventory_registrations(session, cims_id=cims_id)
+    except ResourceNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+
+
+@router.get(
     "/compounds/{cims_id}/bottles",
     response_model=Page[BottleRead],
 )
@@ -210,6 +274,32 @@ def compound_bottles(
         offset=offset,
     )
     return Page(items=items, total=total, limit=limit, offset=offset)
+
+
+@router.post(
+    "/compounds/{cims_id}/bottles",
+    response_model=RegisterInventoryResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def add_bottles(
+    cims_id: int,
+    request: AddBottlesRequest,
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(require_admin),
+) -> RegisterInventoryResponse:
+    try:
+        return add_compound_bottles(
+            session,
+            cims_id=cims_id,
+            request=request,
+            actor_user_code=principal.user_code,
+        )
+    except InventoryOperationError as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
 
 
 @router.get("/bottles", response_model=Page[BottleRead])
@@ -307,6 +397,203 @@ def move(
             actor_user_code=principal.user_code,
         )
     except BottleMoveError as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+
+
+@router.post(
+    "/bottles/{bottle_id}/checkout",
+    response_model=BottleMoveResponse,
+)
+def checkout(
+    bottle_id: str,
+    request: CheckoutBottleRequest,
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(require_admin),
+) -> BottleMoveResponse:
+    try:
+        return move_inventory_bottle(
+            session,
+            bottle_id=bottle_id,
+            destination_id=request.destination_id,
+            requested_location_type=None,
+            actor_user_code=principal.user_code,
+            required_destination_kind="USER",
+        )
+    except BottleMoveError as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+
+
+@router.post(
+    "/bottles/{bottle_id}/checkin",
+    response_model=BottleMoveResponse,
+)
+def checkin(
+    bottle_id: str,
+    request: MoveBottleRequest,
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(require_admin),
+) -> BottleMoveResponse:
+    try:
+        return move_inventory_bottle(
+            session,
+            bottle_id=bottle_id,
+            destination_id=request.destination_id,
+            requested_location_type=request.requested_location_type,
+            actor_user_code=principal.user_code,
+            required_destination_kind="PHYSICAL",
+        )
+    except BottleMoveError as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+
+
+@router.post(
+    "/bottles/{bottle_id}/discard",
+    response_model=BottleMutationResponse,
+)
+def discard_bottle(
+    bottle_id: str,
+    request: DiscardBottleRequest,
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(require_admin),
+) -> BottleMutationResponse:
+    try:
+        return discard_inventory_bottle(
+            session,
+            bottle_id=bottle_id,
+            request=request,
+            actor_user_code=principal.user_code,
+        )
+    except InventoryOperationError as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+
+
+@router.post(
+    "/bottles/{bottle_id}/restore",
+    response_model=BottleMutationResponse,
+)
+def restore_bottle(
+    bottle_id: str,
+    request: RestoreBottleRequest,
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(require_admin),
+) -> BottleMutationResponse:
+    try:
+        return restore_inventory_bottle(
+            session,
+            bottle_id=bottle_id,
+            request=request,
+            actor_user_code=principal.user_code,
+        )
+    except InventoryOperationError as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+
+
+@router.post(
+    "/bottles/{bottle_id}/quantity",
+    response_model=BottleMutationResponse,
+)
+def adjust_bottle_quantity(
+    bottle_id: str,
+    request: AdjustBottleQuantityRequest,
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(require_admin),
+) -> BottleMutationResponse:
+    try:
+        return adjust_inventory_bottle_quantity(
+            session,
+            bottle_id=bottle_id,
+            request=request,
+            actor_user_code=principal.user_code,
+        )
+    except InventoryOperationError as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+
+
+@router.post(
+    "/bottles/{bottle_id}/location-type",
+    response_model=BottleMutationResponse,
+)
+def change_bottle_location_type(
+    bottle_id: str,
+    request: ChangeBottleLocationTypeRequest,
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(require_admin),
+) -> BottleMutationResponse:
+    try:
+        return change_inventory_bottle_location_type(
+            session,
+            bottle_id=bottle_id,
+            request=request,
+            actor_user_code=principal.user_code,
+        )
+    except InventoryOperationError as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+
+
+@router.get(
+    "/staged-bottles",
+    response_model=Page[StagedBottleRead],
+)
+def staged_bottles(
+    limit: Limit = 100,
+    offset: Offset = 0,
+    session: Session = Depends(get_session),
+    _: Principal = Depends(require_reader),
+) -> Page[StagedBottleRead]:
+    items, total = list_staged_bottles(
+        session,
+        limit=limit,
+        offset=offset,
+    )
+    return Page(items=items, total=total, limit=limit, offset=offset)
+
+
+@router.post(
+    "/staged-bottles/{staging_row_id}/complete",
+    response_model=BottleMutationResponse,
+)
+def complete_staged(
+    staging_row_id: int,
+    request: CompleteStagedBottleRequest,
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(require_admin),
+) -> BottleMutationResponse:
+    try:
+        return complete_staged_bottle(
+            session,
+            staging_row_id=staging_row_id,
+            request=request,
+            actor_user_code=principal.user_code,
+        )
+    except InventoryOperationError as exc:
         session.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

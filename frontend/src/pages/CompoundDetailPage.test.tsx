@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { api } from '../api/client'
+import { AuthContext } from '../auth/context'
 import { CompoundDetailPage } from './CompoundDetailPage'
 
 vi.mock('../api/client', async (importOriginal) => {
@@ -61,14 +62,23 @@ describe('CompoundDetailPage structures', () => {
 
   it('shows source and canonical SMILES with the rendered image', async () => {
     render(
-      <MemoryRouter initialEntries={['/compounds/23']}>
-        <Routes>
-          <Route
-            path="/compounds/:cimsId"
-            element={<CompoundDetailPage />}
-          />
-        </Routes>
-      </MemoryRouter>,
+      <AuthContext.Provider
+        value={{
+          principal: { user_code: 'reader', role: 'READER' },
+          isCheckingSession: false,
+          signIn: vi.fn(),
+          signOut: vi.fn(),
+        }}
+      >
+        <MemoryRouter initialEntries={['/compounds/23']}>
+          <Routes>
+            <Route
+              path="/compounds/:cimsId"
+              element={<CompoundDetailPage />}
+            />
+          </Routes>
+        </MemoryRouter>
+      </AuthContext.Provider>,
     )
 
     expect(await screen.findByText('Source SMILES')).toBeInTheDocument()

@@ -3,6 +3,7 @@ import {
   Atom,
   LayoutList,
   LogOut,
+  PackagePlus,
   PackageSearch,
   ShieldCheck,
 } from 'lucide-react'
@@ -14,21 +15,31 @@ const navItems = [
     to: '/compounds',
     label: 'Compounds',
     icon: FlaskConical,
+    adminOnly: false,
   },
   {
     to: '/bottles',
     label: 'All bottles',
     icon: PackageSearch,
+    adminOnly: false,
   },
   {
     to: '/structure-editor',
     label: 'Structure editor',
     icon: Atom,
+    adminOnly: false,
+  },
+  {
+    to: '/operations',
+    label: 'Operations',
+    icon: PackagePlus,
+    adminOnly: true,
   },
   {
     to: '/quality',
     label: 'Data quality',
     icon: ShieldCheck,
+    adminOnly: false,
   },
 ]
 
@@ -50,18 +61,20 @@ export function AppShell() {
 
         <div className="sidebar__section-label">Inventory</div>
         <nav className="sidebar__nav">
-          {navItems.map(({ to, label, icon: Icon }) => (
-            <NavLink
-              key={to}
-              to={to}
-              className={({ isActive }) =>
-                `nav-item ${isActive ? 'nav-item--active' : ''}`
-              }
-            >
-              <Icon size={19} aria-hidden="true" />
-              <span>{label}</span>
-            </NavLink>
-          ))}
+          {navItems
+            .filter((item) => !item.adminOnly || principal?.role === 'ADMIN')
+            .map(({ to, label, icon: Icon }) => (
+              <NavLink
+                key={to}
+                to={to}
+                className={({ isActive }) =>
+                  `nav-item ${isActive ? 'nav-item--active' : ''}`
+                }
+              >
+                <Icon size={19} aria-hidden="true" />
+                <span>{label}</span>
+              </NavLink>
+            ))}
         </nav>
 
         <div className="sidebar__footer">

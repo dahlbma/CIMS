@@ -310,6 +310,23 @@ No domain table is partially committed on a failed row batch. A warning may be c
 7. Adjust quantity with a mandatory reason and event.
 8. Keep a populated `location_type` independent of ordinary moves; a category change is explicit and authenticated. The exception is a NULL-type legacy/imported bottle's first qualifying move: if the new physical destination has exactly one accepted type, atomically assign that type; if it has zero or multiple accepted types, the move must include an explicit type. Checkout to `USER` leaves NULL unchanged.
 
+**Phase 4 implementation status (2026-12-09):**
+
+- Administrators can register a compound with multiple bottles and add more
+  bottles to an existing annual registration.
+- Bottle detail provides validated move, checkout, check-in, discard/restore,
+  quantity-adjustment and explicit location-type workflows.
+- Destination compatibility and NULL-type assignment are re-fetched and
+  checked under database locks in the API; a user checkout cannot classify
+  an unclassified bottle.
+- Staged barcode-less rows can be completed with a real barcode and are
+  materialized from their source payload without creating a live
+  placeholder key.
+- Every write appends the corresponding bottle event and preserves the
+  bottle record for discard/restore history.
+- Focused backend and React tests, frontend lint and production build cover
+  the completed workflows.
+
 ### Phase 5 - structure editor and search
 
 The chemistry-only portion is implemented ahead of this phase:

@@ -9,6 +9,7 @@ import { CompoundsPage } from './pages/CompoundsPage'
 import { DataQualityPage } from './pages/DataQualityPage'
 import { LoginPage } from './pages/LoginPage'
 import { NotFoundPage } from './pages/NotFoundPage'
+import { OperationsPage } from './pages/OperationsPage'
 import { StructureEditorPage } from './pages/StructureEditorPage'
 
 export default function App() {
@@ -31,6 +32,7 @@ export default function App() {
                 element={<BottleDetailPage />}
               />
               <Route path="/quality" element={<DataQualityPage />} />
+              <Route path="/operations" element={<OperationsPage />} />
               <Route
                 path="/structure-editor"
                 element={<StructureEditorPage />}
