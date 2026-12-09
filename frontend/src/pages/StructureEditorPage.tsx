@@ -236,7 +236,7 @@ export function StructureEditorPage() {
     <div className="page-stack structure-editor-page">
       <PageHeader
         eyebrow="Chemistry"
-        title="Structure editor"
+        title="Structure search"
         description="Draw, standardize, save and search chemical structures against the CIMS catalogue."
         actions={
           <>

@@ -15,7 +15,7 @@ that port is already occupied instead of silently choosing another port.
 
 Ketcher 3.21 powers the `/structure-editor` page. Use Node 24.20 or newer
 when installing and building the frontend. The Ketcher UI and Indigo WASM
-worker are loaded only when the structure editor page is opened; no separate
+worker are loaded only when the structure search page is opened; no separate
 chemistry service is required. Administrators can save valid drawings back to
 the selected CIMS compound. The same page supports paged exact,
 fingerprint-screened substructure and Morgan/Tanimoto similarity search against

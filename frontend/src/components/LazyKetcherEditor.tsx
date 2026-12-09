@@ -16,7 +16,7 @@ export function LazyKetcherEditor(props: {
     <Suspense
       fallback={
         <div className="editor-loading">
-          <LoadingState label="Loading the structure editor…" />
+          <LoadingState label="Loading structure search…" />
         </div>
       }
     >

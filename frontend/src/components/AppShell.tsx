@@ -32,7 +32,7 @@ const navItems = [
   },
   {
     to: '/structure-editor',
-    label: 'Structure editor',
+    label: 'Structure search',
     icon: Atom,
     adminOnly: false,
   },
