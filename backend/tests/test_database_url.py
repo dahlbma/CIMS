@@ -81,3 +81,56 @@ def test_reads_mysql_login_path_without_exposing_password(monkeypatch) -> None:
     assert url.host == "localhost"
     assert url.port == 3306
     assert url.database == "CIMS"
+
+
+def test_login_path_with_explicit_host_ignores_merged_socket(
+    monkeypatch,
+) -> None:
+    monkeypatch.delenv("CIMS_DATABASE_URL", raising=False)
+    monkeypatch.delenv("CIMS_DB_PASSWORD", raising=False)
+
+    def fake_run(command, **kwargs):
+        return subprocess.CompletedProcess(
+            command,
+            0,
+            stdout=(
+                "--socket=/var/lib/mysql/mysql.sock\n"
+                "--user=cims_user\n"
+                "--password=fixture-secret\n"
+                "--host=127.0.0.1\n"
+                "--port=3306\n"
+            ),
+            stderr="",
+        )
+
+    monkeypatch.setattr("backend.settings.subprocess.run", fake_run)
+
+    url = database_url(mysql_login_path="cims")
+
+    assert url.host == "127.0.0.1"
+    assert url.port == 3306
+    assert "unix_socket" not in dict(url.query)
+
+
+def test_login_path_without_host_uses_socket(monkeypatch) -> None:
+    monkeypatch.delenv("CIMS_DATABASE_URL", raising=False)
+    monkeypatch.delenv("CIMS_DB_PASSWORD", raising=False)
+
+    def fake_run(command, **kwargs):
+        return subprocess.CompletedProcess(
+            command,
+            0,
+            stdout=(
+                "--socket=/var/lib/mysql/mysql.sock\n"
+                "--user=cims_user\n"
+                "--password=fixture-secret\n"
+            ),
+            stderr="",
+        )
+
+    monkeypatch.setattr("backend.settings.subprocess.run", fake_run)
+
+    url = database_url(mysql_login_path="cims")
+
+    assert url.host == "localhost"
+    assert dict(url.query) == {"unix_socket": "/var/lib/mysql/mysql.sock"}

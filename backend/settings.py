@@ -80,9 +80,12 @@ def _database_url_from_mysql_login_path(login_path: str) -> URL:
             f"MySQL login path {login_path!r} contains an invalid port."
         ) from exc
 
+    # An explicit host means TCP (matching MySQL client semantics). The
+    # socket is only honored when the login path defines no host at all,
+    # so a globally merged --socket default never overrides it.
     query = (
         {"unix_socket": options["socket"]}
-        if options.get("socket")
+        if options.get("socket") and not options.get("host")
         else {}
     )
     return URL.create(

@@ -17,9 +17,10 @@ target_metadata = Base.metadata
 
 
 def get_url() -> str:
-    return database_url().render_as_string(hide_password=False).replace(
-        "%", "%%"
-    )
+    # The value goes straight into engine_from_config's dict with no
+    # ConfigParser round-trip, so the URL's percent-encoding must stay
+    # intact; doubling % would corrupt encoded query values.
+    return database_url().render_as_string(hide_password=False)
 
 
 def run_migrations_offline() -> None:
