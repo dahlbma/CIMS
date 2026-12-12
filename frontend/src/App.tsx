@@ -15,7 +15,7 @@ import { StructureEditorPage } from './pages/StructureEditorPage'
 
 export default function App() {
   return (
-    <BrowserRouter>
+    <BrowserRouter basename={import.meta.env.VITE_BASE_PATH || undefined}>
       <AuthProvider>
         <Routes>
           <Route path="/login" element={<LoginPage />} />

@@ -5,10 +5,12 @@ Serves the built frontend (frontend/dist) with SPA fallback and proxies
 Standard library only; run with the repository venv Python.
 
 Configuration (environment):
-  CIMS_WEB_HOST     bind address (default 0.0.0.0)
-  CIMS_WEB_PORT     bind port (default 8086)
-  CIMS_WEB_DIST     directory of the built frontend (default frontend/dist)
-  CIMS_API_TARGET   API origin, e.g. http://127.0.0.1:8000
+  CIMS_WEB_HOST         bind address (default 0.0.0.0)
+  CIMS_WEB_PORT         bind port (default 8086)
+  CIMS_WEB_DIST         directory of the built frontend (default frontend/dist)
+  CIMS_API_TARGET       API origin, e.g. http://127.0.0.1:8000
+  CIMS_WEB_STRIP_PREFIX optional URL prefix to strip before routing
+                        (default "CIMS"; set empty to disable)
 """
 
 from __future__ import annotations
@@ -29,6 +31,7 @@ DIST = Path(os.environ.get("CIMS_WEB_DIST", REPO_ROOT / "frontend" / "dist"))
 API_TARGET = urlsplit(
     os.environ.get("CIMS_API_TARGET", "http://127.0.0.1:8000")
 )
+STRIP_PREFIX = os.environ.get("CIMS_WEB_STRIP_PREFIX", "CIMS")
 PROXY_TIMEOUT = 120.0
 
 # Hop-by-hop headers must not be forwarded by a proxy (RFC 7230).
@@ -81,8 +84,8 @@ class CimsWebHandler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
-    def _proxy(self) -> None:
-        path = urlsplit(self.path)
+    def _proxy(self, request_path: str) -> None:
+        path = urlsplit(request_path)
         target_path = urlunsplit(
             ("", "", path.path, path.query, path.fragment)
         )
@@ -122,11 +125,11 @@ class CimsWebHandler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(payload)
 
-    def _static(self) -> None:
-        file = resolve_static(self.path)
+    def _static(self, path: str) -> None:
+        file = resolve_static(path)
         if file is None:
             # SPA fallback: extension-less paths are client-side routes.
-            if "." not in unquote(urlsplit(self.path).path).rsplit("/", 1)[-1]:
+            if "." not in unquote(urlsplit(path).path).rsplit("/", 1)[-1]:
                 file = DIST / "index.html"
                 if not file.is_file():
                     self._write_json(
@@ -147,12 +150,25 @@ class CimsWebHandler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(payload)
 
+    @staticmethod
+    def _strip_prefix(path: str) -> str:
+        if not STRIP_PREFIX:
+            return path
+        root = f"/{STRIP_PREFIX}"
+        if path in (root, root + "/"):
+            return "/"
+        if path.startswith(root + "/"):
+            return path[len(root):]
+        return path
+
     def _route(self) -> None:
-        path = urlsplit(self.path).path
+        split = urlsplit(self.path)
+        path = self._strip_prefix(split.path)
+        suffix = f"?{split.query}" if split.query else ""
         if path == "/api" or path.startswith("/api/"):
-            self._proxy()
+            self._proxy(path + suffix)
         else:
-            self._static()
+            self._static(path + suffix)
 
     do_GET = _route
     do_HEAD = _route

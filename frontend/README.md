@@ -37,3 +37,15 @@ npm test
 npm run lint
 npm run build
 ```
+
+## Production build behind a reverse-proxy sub-path
+
+For serving under e.g. `https://host/CIMS/` (Apache `ProxyPass`), build
+with a matching base path, router base and API prefix:
+
+```bash
+VITE_BASE_PATH=/CIMS VITE_API_BASE_URL=/CIMS/api npm run build -- --base=/CIMS/
+```
+
+`deploy/cims_web.py` strips the same prefix (`CIMS_WEB_STRIP_PREFIX=CIMS`,
+the default) so direct access to the web port keeps working as well.
