@@ -1,0 +1,156 @@
+from __future__ import annotations
+
+import json
+import os
+import secrets
+from dataclasses import dataclass
+from enum import StrEnum
+
+
+
+class SettingsError(RuntimeError):
+    pass
+
+
+class Role(StrEnum):
+    READER = "READER"
+    ADMIN = "ADMIN"
+
+
+@dataclass(frozen=True)
+class ApiCredential:
+    token: str
+    user_code: str
+    role: Role
+
+
+@dataclass(frozen=True)
+class LoginCredential:
+    username: str
+    password: str
+    api_credential: ApiCredential
+
+
+@dataclass(frozen=True)
+class ApiSettings:
+    environment: str = "development"
+    log_level: str = "INFO"
+    api_credentials: tuple[ApiCredential, ...] = ()
+    login_credentials: tuple[LoginCredential, ...] = ()
+    cors_origins: tuple[str, ...] = (
+        "http://127.0.0.1:5175",
+        "http://localhost:5175",
+    )
+
+    @classmethod
+    def from_environment(cls) -> ApiSettings:
+        raw_keys = os.environ.get("CIMS_API_KEYS")
+        credentials: list[ApiCredential] = []
+        if raw_keys:
+            try:
+                value = json.loads(raw_keys)
+            except json.JSONDecodeError as exc:
+                raise SettingsError(
+                    "CIMS_API_KEYS must be valid JSON."
+                ) from exc
+            if isinstance(value, dict):
+                value = [
+                    {"token": token, **definition}
+                    if isinstance(definition, dict)
+                    else None
+                    for token, definition in value.items()
+                ]
+            if not isinstance(value, list) or any(
+                not isinstance(item, dict) for item in value
+            ):
+                raise SettingsError(
+                    "CIMS_API_KEYS must be a JSON object or array of "
+                    "credential objects."
+                )
+            for item in value:
+                credentials.append(_credential_from_mapping(item))
+        elif os.environ.get("CIMS_API_KEY"):
+            try:
+                role = Role(
+                    os.environ.get("CIMS_API_ROLE", Role.READER.value)
+                )
+            except ValueError as exc:
+                raise SettingsError(
+                    "CIMS_API_ROLE must be READER or ADMIN."
+                ) from exc
+            credentials.append(
+                ApiCredential(
+                    token=os.environ["CIMS_API_KEY"],
+                    user_code=os.environ.get(
+                        "CIMS_API_USER_CODE", "cims-api"
+                    ),
+                    role=role,
+                )
+            )
+
+        login_credentials: list[LoginCredential] = []
+        login_username = os.environ.get("CIMS_LOGIN_USER")
+        login_password = os.environ.get("CIMS_LOGIN_PASSWORD")
+        if bool(login_username) != bool(login_password):
+            raise SettingsError(
+                "CIMS_LOGIN_USER and CIMS_LOGIN_PASSWORD must be set together."
+            )
+        if login_username and login_password:
+            try:
+                login_role = Role(
+                    os.environ.get("CIMS_LOGIN_ROLE", Role.READER.value)
+                )
+            except ValueError as exc:
+                raise SettingsError(
+                    "CIMS_LOGIN_ROLE must be READER or ADMIN."
+                ) from exc
+            login_api_credential = ApiCredential(
+                token=secrets.token_urlsafe(32),
+                user_code=os.environ.get(
+                    "CIMS_LOGIN_USER_CODE", login_username
+                ),
+                role=login_role,
+            )
+            credentials.append(login_api_credential)
+            login_credentials.append(
+                LoginCredential(
+                    username=login_username,
+                    password=login_password,
+                    api_credential=login_api_credential,
+                )
+            )
+
+        return cls(
+            environment=os.environ.get("CIMS_ENVIRONMENT", "development"),
+            log_level=os.environ.get("CIMS_LOG_LEVEL", "INFO").upper(),
+            api_credentials=tuple(credentials),
+            login_credentials=tuple(login_credentials),
+            cors_origins=tuple(
+                origin.strip()
+                for origin in os.environ.get(
+                    "CIMS_CORS_ORIGINS",
+                    (
+                        "http://127.0.0.1:5175,"
+                        "http://localhost:5175"
+                    ),
+                ).split(",")
+                if origin.strip()
+            ),
+        )
+
+
+def _credential_from_mapping(value: dict[str, object]) -> ApiCredential:
+    try:
+        token = str(value["token"])
+        user_code = str(value["user_code"])
+        role = Role(str(value["role"]))
+    except (KeyError, ValueError) as exc:
+        raise SettingsError(
+            "Each CIMS_API_KEYS credential requires token, user_code and "
+            "role (READER or ADMIN)."
+        ) from exc
+    if not token or not user_code:
+        raise SettingsError(
+            "CIMS_API_KEYS token and user_code must not be blank."
+        )
+    return ApiCredential(token=token, user_code=user_code, role=role)
