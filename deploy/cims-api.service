@@ -1,0 +1,14 @@
+[Unit]
+Description=CIMS API (uvicorn)
+After=network.target
+
+[Service]
+WorkingDirectory=/home/mats.dahlberg/GitHub/CIMS
+ExecStart=/home/mats.dahlberg/GitHub/CIMS/.venv/bin/cims-api
+Restart=on-failure
+RestartSec=3
+# All settings (port, DB login path, UI login) come from the
+# repository-root .env, which cims-api loads automatically.
+
+[Install]
+WantedBy=default.target
