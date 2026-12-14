@@ -168,6 +168,25 @@ describe('StructureEditorPage', () => {
     expect(api.compound).not.toHaveBeenCalled()
   })
 
+  it('places structure search before the exported formats', async () => {
+    renderEditor('/structure-editor')
+
+    const searchAction = await screen.findByRole('button', {
+      name: 'Search structures',
+    })
+    const smilesHeading = screen.getByRole('heading', { name: 'SMILES' })
+    const molfileHeading = screen.getByRole('heading', { name: 'Molfile' })
+
+    expect(
+      searchAction.compareDocumentPosition(smilesHeading) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0)
+    expect(
+      searchAction.compareDocumentPosition(molfileHeading) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0)
+  })
+
   it('standardizes, saves and searches the current editor structure', async () => {
     vi.mocked(api.compound).mockResolvedValue(compound)
     vi.mocked(api.saveCompoundStructure).mockResolvedValue({

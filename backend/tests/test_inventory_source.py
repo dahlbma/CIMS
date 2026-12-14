@@ -98,6 +98,7 @@ def test_current_export_matches_import_contract() -> None:
     assert report["source_discarded_bottles"] == 247
     assert report["kasserad_bottles"] == 107
     assert report["new_users"] == []
+    assert inventory.users.by_code["r1696"] == "Koolmeister, Tobias"
     assert inventory.users.by_code["r1706"] == "Klingegård, Fredrik"
     assert inventory.users.by_code["r7135"] == "Ranty, Emma"
     for code, display_name in {
@@ -114,6 +115,11 @@ def test_current_export_matches_import_contract() -> None:
         assert inventory.users.by_code[code] == display_name
         assert not display_name.startswith("Temporary users|")
     assert report["user_aliases"] == [
+        {
+            "code": "r1696",
+            "configured_name": "Koolmeister, Tobias",
+            "source_names": ["Kolmeister, Tobias"],
+        },
         {
             "code": "r1719",
             "configured_name": "Scobie",

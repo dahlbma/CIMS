@@ -80,7 +80,7 @@ describe('CompoundsPage', () => {
 
     renderCompoundsPage('ADMIN')
 
-    expect(await screen.findByText('180.156')).toBeInTheDocument()
+    expect(await screen.findByText('180.16')).toBeInTheDocument()
     let mwHeader = screen.getByRole('columnheader', { name: /MW/ })
     expect(mwHeader).toHaveAttribute('aria-sort', 'none')
 

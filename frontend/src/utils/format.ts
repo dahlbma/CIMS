@@ -6,6 +6,19 @@ export function formatNumber(value: string | number | null): string {
     : String(value)
 }
 
+export function formatMolecularWeight(
+  value: string | number | null | undefined,
+): string {
+  if (value === null || value === undefined || value === '') return '—'
+  const number = Number(value)
+  return Number.isFinite(number)
+    ? new Intl.NumberFormat('en', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }).format(number)
+    : String(value)
+}
+
 export function formatQuantity(
   value: string | null,
   unit: string | null,

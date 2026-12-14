@@ -17,7 +17,7 @@ import { PageHeader } from '../components/PageHeader'
 import { Pagination } from '../components/Pagination'
 import { EmptyState, ErrorState, LoadingState } from '../components/States'
 import { useResource } from '../hooks/useResource'
-import { formatNumber } from '../utils/format'
+import { formatMolecularWeight } from '../utils/format'
 
 const PAGE_SIZE = 25
 
@@ -169,7 +169,7 @@ export function CompoundsPage() {
                       </td>
                       <td className="mono">{compound.cas_number || '—'}</td>
                       <td className="mono">
-                        {formatNumber(compound.molecular_weight)}
+                        {formatMolecularWeight(compound.molecular_weight)}
                       </td>
                       <td className="mono">{compound.cims_id}</td>
                       <td>

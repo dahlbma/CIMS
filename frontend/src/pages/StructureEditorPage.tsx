@@ -388,50 +388,6 @@ export function StructureEditorPage() {
         />
       </section>
 
-      <section className="editor-export-grid">
-        <article className="card editor-output-card">
-          <div className="card-section-heading card-section-heading--compact">
-            <div className="heading-with-icon">
-              <Beaker size={18} />
-              <h2>SMILES</h2>
-            </div>
-            <button
-              className="button button--quiet button--small"
-              type="button"
-              disabled={!smiles}
-              onClick={() => void copySmiles()}
-            >
-              {copied ? <Check size={15} /> : <Clipboard size={15} />}
-              {copied ? 'Copied' : 'Copy'}
-            </button>
-          </div>
-          <code className="editor-output">
-            {smiles || 'Use “Read structure” to export SMILES.'}
-          </code>
-        </article>
-
-        <article className="card editor-output-card">
-          <div className="card-section-heading card-section-heading--compact">
-            <div className="heading-with-icon">
-              <FileCode2 size={18} />
-              <h2>Molfile</h2>
-            </div>
-            <button
-              className="button button--quiet button--small"
-              type="button"
-              onClick={() => void exportStructure()}
-              disabled={!ketcher || isExporting}
-            >
-              <RefreshCw size={15} />
-              Refresh
-            </button>
-          </div>
-          <pre className="editor-output editor-output--molfile">
-            {molfile || 'Use “Read structure” to export a Molfile.'}
-          </pre>
-        </article>
-      </section>
-
       <section className="card structure-search-card">
         <div className="card-section-heading">
           <div className="heading-with-icon">
@@ -584,6 +540,50 @@ export function StructureEditorPage() {
             )}
           </>
         )}
+      </section>
+
+      <section className="editor-export-grid">
+        <article className="card editor-output-card">
+          <div className="card-section-heading card-section-heading--compact">
+            <div className="heading-with-icon">
+              <Beaker size={18} />
+              <h2>SMILES</h2>
+            </div>
+            <button
+              className="button button--quiet button--small"
+              type="button"
+              disabled={!smiles}
+              onClick={() => void copySmiles()}
+            >
+              {copied ? <Check size={15} /> : <Clipboard size={15} />}
+              {copied ? 'Copied' : 'Copy'}
+            </button>
+          </div>
+          <code className="editor-output">
+            {smiles || 'Use “Read structure” to export SMILES.'}
+          </code>
+        </article>
+
+        <article className="card editor-output-card">
+          <div className="card-section-heading card-section-heading--compact">
+            <div className="heading-with-icon">
+              <FileCode2 size={18} />
+              <h2>Molfile</h2>
+            </div>
+            <button
+              className="button button--quiet button--small"
+              type="button"
+              onClick={() => void exportStructure()}
+              disabled={!ketcher || isExporting}
+            >
+              <RefreshCw size={15} />
+              Refresh
+            </button>
+          </div>
+          <pre className="editor-output editor-output--molfile">
+            {molfile || 'Use “Read structure” to export a Molfile.'}
+          </pre>
+        </article>
       </section>
     </div>
   )

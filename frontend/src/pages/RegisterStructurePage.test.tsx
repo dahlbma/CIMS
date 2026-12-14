@@ -106,7 +106,7 @@ describe('RegisterStructurePage', () => {
       await screen.findByRole('link', { name: 'Open compound' }),
     ).toHaveAttribute('href', '/compounds/501')
     expect(screen.getByText(/Formula C2H7N/)).toBeInTheDocument()
-    expect(screen.getByText(/Molecular weight 45\.085000/)).toBeInTheDocument()
+    expect(screen.getByText(/Molecular weight 45\.09/)).toBeInTheDocument()
   })
 
   it('shows the existing compound when the structure is already present', async () => {

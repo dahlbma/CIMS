@@ -8,6 +8,7 @@ import { useAuth } from '../auth/context'
 import { LazyKetcherEditor } from '../components/LazyKetcherEditor'
 import { PageHeader } from '../components/PageHeader'
 import { ErrorState } from '../components/States'
+import { formatMolecularWeight } from '../utils/format'
 
 type CompoundDraft = {
   name: string
@@ -221,7 +222,10 @@ export function RegisterStructurePage() {
                   <>Formula {registered.molecular_formula}. </>
                 )}
                 {registered.molecular_weight && (
-                  <>Molecular weight {registered.molecular_weight}. </>
+                  <>
+                    Molecular weight{' '}
+                    {formatMolecularWeight(registered.molecular_weight)}.{' '}
+                  </>
                 )}
                 <Link to={`/compounds/${registered.cims_id}`}>
                   Open compound

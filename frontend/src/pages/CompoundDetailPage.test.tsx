@@ -86,6 +86,7 @@ describe('CompoundDetailPage structures', () => {
     expect(await screen.findByText('Source SMILES')).toBeInTheDocument()
     expect(screen.getByText('Canonical SMILES')).toBeInTheDocument()
     expect(screen.getByText('C5H8O2')).toBeInTheDocument()
+    expect(screen.getByText('100.12')).toBeInTheDocument()
     expect(screen.getByText('100.052429')).toBeInTheDocument()
     expect(screen.getAllByText('O=CCCCC=O')).toHaveLength(2)
     expect(screen.getByRole('link', { name: 'Open in editor' })).toHaveAttribute(

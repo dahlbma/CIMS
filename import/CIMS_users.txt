@@ -8,7 +8,7 @@ r7480;Rahul Upadhyay
 r1707;Vallin, Michaela
 r7567;Oliver Fuller
 r7566;Ondrej Mucha
-r1696;Kolmeister, Tobias
+r1696;Koolmeister, Tobias
 r7568;Gallo
 r1712;Evert
 r1648;Haraldsson, Martin

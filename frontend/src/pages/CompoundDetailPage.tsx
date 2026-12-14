@@ -19,6 +19,7 @@ import { PageHeader } from '../components/PageHeader'
 import { Pagination } from '../components/Pagination'
 import { EmptyState, ErrorState, LoadingState } from '../components/States'
 import { useResource } from '../hooks/useResource'
+import { formatMolecularWeight } from '../utils/format'
 
 export function CompoundDetailPage() {
   const cimsId = Number(useParams<{ cimsId: string }>().cimsId)
@@ -124,7 +125,9 @@ export function CompoundDetailPage() {
             </div>
             <div>
               <dt>Molecular weight</dt>
-              <dd>{compound.data.molecular_weight || '—'}</dd>
+              <dd>
+                {formatMolecularWeight(compound.data.molecular_weight)}
+              </dd>
             </div>
             <div>
               <dt>Molecular formula</dt>
