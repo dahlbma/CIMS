@@ -60,13 +60,14 @@ export function BottleTable({
               {showDestination && (
                 <td>
                   <strong className="destination-name">
-                    {bottle.sub_location_kind === 'USER'
-                      ? bottle.user_code || bottle.sub_location_name
-                      : bottle.sub_location_name}
+                    {bottle.sub_location_name}
                   </strong>
                   <span className="row-note">
                     {bottle.sub_location_kind === 'USER'
-                      ? bottle.sub_location_name
+                      ? bottle.sub_location_barcode ||
+                        bottle.sub_location_scanner_label ||
+                        bottle.user_code ||
+                        'Barcode unavailable'
                       : bottle.location_name || 'Location unavailable'}
                   </span>
                 </td>

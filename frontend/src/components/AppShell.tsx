@@ -19,6 +19,12 @@ const navItems = [
     adminOnly: false,
   },
   {
+    to: '/structure-editor',
+    label: 'Structure search',
+    icon: Atom,
+    adminOnly: false,
+  },
+  {
     to: '/bottles',
     label: 'All bottles',
     icon: PackageSearch,
@@ -28,12 +34,6 @@ const navItems = [
     to: '/locations',
     label: 'Locations',
     icon: MapPinned,
-    adminOnly: false,
-  },
-  {
-    to: '/structure-editor',
-    label: 'Structure search',
-    icon: Atom,
     adminOnly: false,
   },
   {

@@ -1,6 +1,7 @@
 import { fireEvent, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/client'
+import type { Bottle } from '../api/types'
 import { BottlesPage } from './BottlesPage'
 import { renderRoute } from '../test/render'
 
@@ -20,6 +21,53 @@ vi.mock('../api/client', async (importOriginal) => {
 })
 
 const mockedBottles = vi.mocked(api.bottles)
+
+const checkedOutBottle: Bottle = {
+  bottle_id: 'B2147',
+  created_by_user_code: 'admin',
+  cims_id: 321,
+  compound_name: 'Test compound',
+  inventory_registration_id: 1,
+  sub_location_id: 20,
+  sub_location_name: 'Bengtsson, Christoffer',
+  sub_location_kind: 'USER',
+  sub_location_barcode: 'r2147',
+  sub_location_scanner_label: 'r2147',
+  location_type: 'FRIDGE',
+  quantity_value: '10',
+  quantity_unit: 'g',
+  normalized_quantity_value: '0.01',
+  normalized_quantity_unit: 'kg',
+  item_count: 1,
+  supplier_id: 2,
+  supplier_name: 'Merck',
+  purchaser_reference: null,
+  article_number: null,
+  concentration: null,
+  package_size: null,
+  package_unit: null,
+  quality: null,
+  batch_number: null,
+  expiry_raw: null,
+  expiry_date: null,
+  free_text: null,
+  import_country: null,
+  status: 'CHECKED_OUT',
+  is_placeholder_id: false,
+  discarded_at: null,
+  discard_reason: null,
+  location_id: 10,
+  location_name: 'Users CIMS',
+  user_code: 'r2147',
+  source_year: 2026,
+  source_inventory_id: 1,
+  department_id: 1,
+  department_name: 'CBCS',
+  registration_local_name: null,
+  registration_comment: null,
+  created_at: '2026-12-01T00:00:00',
+  updated_at: '2026-12-01T00:00:00',
+}
 
 describe('BottlesPage', () => {
   beforeEach(() => {
@@ -105,5 +153,29 @@ describe('BottlesPage', () => {
         location_type: 'FRIDGE',
       }),
     )
+  })
+
+  it('shows a checked-out user name before the barcode', async () => {
+    mockedBottles.mockResolvedValue({
+      items: [checkedOutBottle],
+      total: 1,
+      limit: 50,
+      offset: 0,
+    })
+
+    renderRoute(<BottlesPage />, '/bottles')
+
+    const userName = await screen.findByText('Bengtsson, Christoffer', {
+      selector: 'strong.destination-name',
+    })
+    const barcode = screen.getByText('r2147', {
+      selector: 'span.row-note',
+    })
+
+    expect(userName.closest('td')).toContainElement(barcode)
+    expect(
+      userName.compareDocumentPosition(barcode) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0)
   })
 })
