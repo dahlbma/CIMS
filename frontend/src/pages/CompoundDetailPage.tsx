@@ -49,7 +49,7 @@ export function CompoundDetailPage() {
       </Link>
       <PageHeader
         eyebrow={`CIMS ${compound.data.cims_id}`}
-        title={compound.data.name}
+        title={`${compound.data.name_prefix || ''}${compound.data.name}`}
         description={
           compound.data.cas_number
             ? `CAS ${compound.data.cas_number}`

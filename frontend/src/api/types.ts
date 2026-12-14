@@ -29,6 +29,11 @@ export type StructureSearchMode =
   | 'SUBSTRUCTURE'
   | 'SIMILARITY'
 
+export type CompoundBottleLocation = {
+  bottle_id: string
+  sub_location_name: string
+}
+
 export type Compound = {
   cims_id: number
   name_prefix: string | null
@@ -42,6 +47,7 @@ export type Compound = {
   molecular_weight: string | null
   monoisotopic_mass: string | null
   bottle_count: number
+  bottle_locations: CompoundBottleLocation[]
   structure_status: StructureStatus
   source_smiles: string | null
   canonical_smiles: string | null

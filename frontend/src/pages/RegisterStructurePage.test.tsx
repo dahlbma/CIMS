@@ -66,6 +66,7 @@ describe('RegisterStructurePage', () => {
       molecular_weight: '45.085000',
       monoisotopic_mass: '45.057849224',
       bottle_count: 0,
+      bottle_locations: [],
       structure_status: 'VALID',
       source_smiles: 'CCN',
       canonical_smiles: 'CCN',

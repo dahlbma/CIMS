@@ -2,7 +2,6 @@ import {
   ArrowDown,
   ArrowUp,
   Atom,
-  Beaker,
   ChevronsUpDown,
   Search,
 } from 'lucide-react'
@@ -11,7 +10,6 @@ import { Link } from 'react-router-dom'
 import { api } from '../api/client'
 import type { MolecularWeightOrder } from '../api/types'
 import { useAuth } from '../auth/context'
-import { StructureBadge } from '../components/Badges'
 import { CompoundStructure } from '../components/CompoundStructure'
 import { PageHeader } from '../components/PageHeader'
 import { Pagination } from '../components/Pagination'
@@ -145,8 +143,7 @@ export function CompoundsPage() {
                       </button>
                     </th>
                     <th>CIMS ID</th>
-                    <th>Bottles</th>
-                    <th>Structure data</th>
+                    <th>Bottle locations</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -173,13 +170,33 @@ export function CompoundsPage() {
                       </td>
                       <td className="mono">{compound.cims_id}</td>
                       <td>
-                        <span className="count-chip">
-                          <Beaker size={13} aria-hidden="true" />
-                          {compound.bottle_count}
-                        </span>
-                      </td>
-                      <td>
-                        <StructureBadge status={compound.structure_status} />
+                        {compound.bottle_locations.length ? (
+                          <div className="compound-bottle-locations">
+                            {compound.bottle_locations.map(
+                              (bottle, index) => (
+                                <span
+                                  className="compound-bottle-location"
+                                  key={bottle.bottle_id}
+                                >
+                                  <Link
+                                    className="mono"
+                                    to={`/bottles/${encodeURIComponent(
+                                      bottle.bottle_id,
+                                    )}`}
+                                  >
+                                    {bottle.bottle_id}
+                                  </Link>{' '}
+                                  {bottle.sub_location_name}
+                                  {index < compound.bottle_locations.length - 1
+                                    ? ', '
+                                    : ''}
+                                </span>
+                              ),
+                            )}
+                          </div>
+                        ) : (
+                          '—'
+                        )}
                       </td>
                     </tr>
                   ))}

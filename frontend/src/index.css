@@ -641,6 +641,28 @@ select:focus {
   width: 84px;
 }
 
+.compound-bottle-locations {
+  min-width: 250px;
+  line-height: 1.6;
+}
+
+.compound-bottle-location {
+  display: inline-block;
+  margin-right: 4px;
+  white-space: nowrap;
+}
+
+.compound-bottle-location a {
+  color: #175e76;
+  font-weight: 650;
+}
+
+.compound-bottle-location a:hover {
+  color: var(--teal);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .primary-cell-link,
 .compound-title-link,
 .compound-link {

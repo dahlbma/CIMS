@@ -32,6 +32,16 @@ const compound: Compound = {
   molecular_weight: '180.156000',
   monoisotopic_mass: null,
   bottle_count: 2,
+  bottle_locations: [
+    {
+      bottle_id: 'B08720',
+      sub_location_name: 'L04|16c',
+    },
+    {
+      bottle_id: 'B08721',
+      sub_location_name: 'L04|23',
+    },
+  ],
   structure_status: 'MISSING',
   source_smiles: null,
   canonical_smiles: null,
@@ -139,6 +149,35 @@ describe('CompoundsPage', () => {
       }),
     ).toHaveAttribute('href', '/compounds/321')
     expect(screen.queryByText(/^Prefix:/)).not.toBeInTheDocument()
+  })
+
+  it('replaces bottle count and structure columns with bottle locations', async () => {
+    mockedCompounds.mockResolvedValue({
+      items: [compound],
+      total: 1,
+      limit: 25,
+      offset: 0,
+    })
+
+    renderCompoundsPage('READER')
+
+    expect(
+      await screen.findByRole('columnheader', { name: 'Bottle locations' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('columnheader', { name: 'Structure data' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('columnheader', { name: 'Bottles' }),
+    ).not.toBeInTheDocument()
+    const row = screen.getByRole('link', { name: 'Test compound' }).closest('tr')
+    if (!row) throw new Error('Compound row was not rendered.')
+    expect(row).toHaveTextContent(
+      'B08720 L04|16c, B08721 L04|23',
+    )
+    expect(
+      within(row).getByRole('link', { name: 'B08720' }),
+    ).toHaveAttribute('href', '/bottles/B08720')
   })
 
   it('offers structure registration to administrators', async () => {

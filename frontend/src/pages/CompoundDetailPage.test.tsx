@@ -23,7 +23,7 @@ describe('CompoundDetailPage structures', () => {
   beforeEach(() => {
     vi.mocked(api.compound).mockResolvedValue({
       cims_id: 23,
-      name_prefix: null,
+      name_prefix: 'trans-',
       name: 'Glutaraldehyde',
       cas_number: '111-30-8',
       ec_number: '203-856-5',
@@ -34,6 +34,7 @@ describe('CompoundDetailPage structures', () => {
       molecular_weight: '100.115822',
       monoisotopic_mass: '100.052429',
       bottle_count: 4,
+      bottle_locations: [],
       structure_status: 'VALID',
       source_smiles: 'O=CCCCC=O',
       canonical_smiles: 'O=CCCCC=O',
@@ -84,6 +85,9 @@ describe('CompoundDetailPage structures', () => {
     )
 
     expect(await screen.findByText('Source SMILES')).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: 'trans-Glutaraldehyde' }),
+    ).toBeInTheDocument()
     expect(screen.getByText('Canonical SMILES')).toBeInTheDocument()
     expect(screen.getByText('C5H8O2')).toBeInTheDocument()
     expect(screen.getByText('100.12')).toBeInTheDocument()

@@ -53,6 +53,7 @@ from .schemas import (
     CloneBottlePreview,
     CloneBottleRequest,
     CompleteStagedBottleRequest,
+    CompoundBottleRead,
     CompoundRead,
     DataQualityAliasRead,
     DataQualityRead,
@@ -167,11 +168,19 @@ def list_compounds(
     records = session.execute(
         compound_records_query.limit(limit).offset(offset)
     ).all()
+    bottle_locations = _compound_bottle_locations_by_id(
+        session,
+        [int(row[0].cims_id) for row in records],
+    )
     return [
         CompoundRead.model_validate(
             {
                 **_orm_values(row[0]),
                 "bottle_count": int(row[1]),
+                "bottle_locations": bottle_locations.get(
+                    row[0].cims_id,
+                    [],
+                ),
                 "structure_status": row[2] or "MISSING",
                 "source_smiles": row[3],
                 "canonical_smiles": row[4],
@@ -205,10 +214,15 @@ def get_compound(session: Session, cims_id: int) -> CompoundRead:
         .select_from(Bottle)
         .where(Bottle.cims_id == cims_id)
     )
+    bottle_locations = _compound_bottle_locations_by_id(
+        session,
+        [cims_id],
+    ).get(cims_id, [])
     return CompoundRead.model_validate(
         {
             **_orm_values(record[0]),
             "bottle_count": int(bottle_count or 0),
+            "bottle_locations": bottle_locations,
             "structure_status": (
                 structure.parse_status if structure is not None else "MISSING"
             ),
@@ -464,11 +478,16 @@ def _compound_reads_by_id(
         )
         .where(Compound.cims_id.in_(cims_ids))
     ).all()
+    bottle_locations = _compound_bottle_locations_by_id(session, cims_ids)
     return {
         row[0].cims_id: CompoundRead.model_validate(
             {
                 **_orm_values(row[0]),
                 "bottle_count": int(row[1]),
+                "bottle_locations": bottle_locations.get(
+                    row[0].cims_id,
+                    [],
+                ),
                 "structure_status": row[2] or "MISSING",
                 "source_smiles": row[3],
                 "canonical_smiles": row[4],
@@ -483,6 +502,36 @@ def _compound_reads_by_id(
         )
         for row in records
     }
+
+
+def _compound_bottle_locations_by_id(
+    session: Session,
+    cims_ids: list[int],
+) -> dict[int, list[CompoundBottleRead]]:
+    if not cims_ids:
+        return {}
+    rows = session.execute(
+        select(
+            Bottle.cims_id,
+            Bottle.bottle_id,
+            SubLocation.name.label("sub_location_name"),
+        )
+        .join(
+            SubLocation,
+            SubLocation.id == Bottle.sub_location_id,
+        )
+        .where(Bottle.cims_id.in_(cims_ids))
+        .order_by(Bottle.cims_id, Bottle.bottle_id)
+    ).all()
+    locations: dict[int, list[CompoundBottleRead]] = {}
+    for row in rows:
+        locations.setdefault(int(row.cims_id), []).append(
+            CompoundBottleRead(
+                bottle_id=row.bottle_id,
+                sub_location_name=row.sub_location_name,
+            )
+        )
+    return locations
 
 
 def list_inventory_registrations(

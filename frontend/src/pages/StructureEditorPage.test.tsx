@@ -61,6 +61,7 @@ const compound = {
   molecular_weight: '100.115822',
   monoisotopic_mass: '100.052429',
   bottle_count: 4,
+  bottle_locations: [],
   structure_status: 'VALID' as const,
   source_smiles: 'O=CCCCC=O source',
   canonical_smiles: 'O=CCCCC=O',

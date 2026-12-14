@@ -44,6 +44,11 @@ class LoginResponse(ApiModel):
     role: Literal["READER", "ADMIN"]
 
 
+class CompoundBottleRead(ApiModel):
+    bottle_id: str
+    sub_location_name: str
+
+
 class CompoundRead(ApiModel):
     cims_id: int
     name_prefix: str | None
@@ -57,6 +62,7 @@ class CompoundRead(ApiModel):
     molecular_weight: Decimal | None
     monoisotopic_mass: Decimal | None
     bottle_count: int
+    bottle_locations: list[CompoundBottleRead] = Field(default_factory=list)
     structure_status: Literal[
         "UNPROCESSED", "VALID", "INVALID", "UNSUPPORTED", "MISSING"
     ]

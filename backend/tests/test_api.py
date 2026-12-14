@@ -265,6 +265,12 @@ def test_reader_can_page_compounds_and_bottles(client: TestClient) -> None:
     assert compounds.json()["total"] == 1
     assert compounds.json()["items"][0]["cims_id"] == 500
     assert compounds.json()["items"][0]["bottle_count"] == 1
+    assert compounds.json()["items"][0]["bottle_locations"] == [
+        {
+            "bottle_id": "B500",
+            "sub_location_name": "A5300",
+        }
+    ]
     assert compounds.json()["items"][0]["structure_status"] == "VALID"
     assert compounds.json()["items"][0]["source_smiles"] == "CCO"
     assert compounds.json()["items"][0]["canonical_smiles"] == "CCO"
@@ -277,6 +283,54 @@ def test_reader_can_page_compounds_and_bottles(client: TestClient) -> None:
     assert bottles.json()["items"][0]["created_by_user_code"] is None
     assert bottles.json()["items"][0]["location_type"] is None
     assert bottles.json()["items"][0]["department_name"] == "CIMS test"
+
+
+def test_compound_bottle_locations_are_ordered_by_bottle_id(
+    client: TestClient,
+) -> None:
+    with Session(client.app.state.engine) as session:
+        compound = session.get(Compound, 500)
+        registration = session.scalar(
+            select(InventoryRegistration).where(
+                InventoryRegistration.cims_id == 500
+            )
+        )
+        fridge = session.scalar(
+            select(SubLocation).where(SubLocation.name == "Chemistry fridge")
+        )
+        assert compound is not None
+        assert registration is not None
+        assert fridge is not None
+        session.add(
+            Bottle(
+                bottle_id="B501",
+                compound=compound,
+                inventory_registration=registration,
+                sub_location=fridge,
+                status="AVAILABLE",
+                is_placeholder_id=False,
+            )
+        )
+        session.commit()
+
+    response = client.get(
+        "/api/compounds?limit=10&offset=0",
+        headers={"Authorization": "Bearer reader-token"},
+    )
+
+    assert response.status_code == 200
+    compound_response = response.json()["items"][0]
+    assert compound_response["bottle_count"] == 2
+    assert compound_response["bottle_locations"] == [
+        {
+            "bottle_id": "B500",
+            "sub_location_name": "A5300",
+        },
+        {
+            "bottle_id": "B501",
+            "sub_location_name": "Chemistry fridge",
+        },
+    ]
 
 
 def test_compounds_sort_by_molecular_weight_with_missing_values_last(
