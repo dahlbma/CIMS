@@ -8,7 +8,7 @@ import {
   X,
 } from 'lucide-react'
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams } from 'react-router-dom'
 import { api } from '../api/client'
 import { useAuth } from '../auth/context'
 import { StructureBadge } from '../components/Badges'
@@ -23,6 +23,7 @@ import { formatMolecularWeight } from '../utils/format'
 
 export function CompoundDetailPage() {
   const cimsId = Number(useParams<{ cimsId: string }>().cimsId)
+  const location = useLocation()
   const { principal } = useAuth()
   const [offset, setOffset] = useState(0)
   const [showAddBottle, setShowAddBottle] = useState(false)
@@ -31,6 +32,12 @@ export function CompoundDetailPage() {
     () => api.compoundBottles(cimsId, 50, offset),
     [cimsId, offset],
   )
+  const compoundsListUrl =
+    (
+      location.state as
+        | { compoundsListUrl?: unknown }
+        | null
+    )?.compoundsListUrl
 
   if (!Number.isInteger(cimsId) || cimsId <= 0) {
     return <ErrorState error={new Error('The CIMS ID in this URL is invalid.')} />
@@ -43,7 +50,16 @@ export function CompoundDetailPage() {
 
   return (
     <div className="page-stack">
-      <Link className="back-link" to="/compounds">
+      <Link
+        className="back-link"
+        to={
+          typeof compoundsListUrl === 'string' &&
+          (compoundsListUrl === '/compounds' ||
+            compoundsListUrl.startsWith('/compounds?'))
+            ? compoundsListUrl
+            : '/compounds'
+        }
+      >
         <ArrowLeft size={16} />
         All compounds
       </Link>
@@ -103,10 +119,6 @@ export function CompoundDetailPage() {
             <h2>Catalogue record</h2>
           </div>
           <dl className="detail-grid">
-            <div>
-              <dt>Name prefix</dt>
-              <dd>{compound.data.name_prefix || '—'}</dd>
-            </div>
             <div>
               <dt>CAS</dt>
               <dd>{compound.data.cas_number || '—'}</dd>

@@ -5,8 +5,8 @@ import {
   ChevronsUpDown,
   Search,
 } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { useRef, type FormEvent } from 'react'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
 import type { MolecularWeightOrder } from '../api/types'
 import { useAuth } from '../auth/context'
@@ -21,11 +21,22 @@ const PAGE_SIZE = 25
 
 export function CompoundsPage() {
   const { principal } = useAuth()
-  const [draftSearch, setDraftSearch] = useState('')
-  const [search, setSearch] = useState<string | undefined>()
-  const [molecularWeightOrder, setMolecularWeightOrder] =
-    useState<MolecularWeightOrder>()
-  const [offset, setOffset] = useState(0)
+  const location = useLocation()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const search = searchParams.get('search')?.trim() || undefined
+  const molecularWeightOrderParam = searchParams.get(
+    'molecular_weight_order',
+  )
+  const molecularWeightOrder =
+    molecularWeightOrderParam === 'asc' ||
+    molecularWeightOrderParam === 'desc'
+      ? molecularWeightOrderParam
+      : undefined
+  const parsedOffset = Number(searchParams.get('offset') ?? 0)
+  const offset =
+    Number.isInteger(parsedOffset) && parsedOffset >= 0 ? parsedOffset : 0
+  const searchInput = useRef<HTMLInputElement>(null)
+
   const compounds = useResource(
     () =>
       api.compounds(
@@ -39,8 +50,41 @@ export function CompoundsPage() {
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    setOffset(0)
-    setSearch(draftSearch.trim() || undefined)
+    const nextSearch = searchInput.current?.value.trim() ?? ''
+    if (searchInput.current) searchInput.current.value = nextSearch
+    updateListParams({
+      search: nextSearch || null,
+      offset: 0,
+    })
+  }
+
+  function updateListParams(
+    changes: Partial<{
+      search: string | null
+      molecularWeightOrder: MolecularWeightOrder | null
+      offset: number
+    }>,
+  ) {
+    const next = new URLSearchParams(searchParams)
+    if (changes.search !== undefined) {
+      if (changes.search) next.set('search', changes.search)
+      else next.delete('search')
+    }
+    if (changes.molecularWeightOrder !== undefined) {
+      if (changes.molecularWeightOrder) {
+        next.set(
+          'molecular_weight_order',
+          changes.molecularWeightOrder,
+        )
+      } else {
+        next.delete('molecular_weight_order')
+      }
+    }
+    if (changes.offset !== undefined) {
+      if (changes.offset > 0) next.set('offset', String(changes.offset))
+      else next.delete('offset')
+    }
+    setSearchParams(next)
   }
 
   return (
@@ -69,8 +113,9 @@ export function CompoundsPage() {
             <div className="input-with-icon">
               <Search size={17} aria-hidden="true" />
               <input
-                value={draftSearch}
-                onChange={(event) => setDraftSearch(event.target.value)}
+                key={search ?? ''}
+                ref={searchInput}
+                defaultValue={search ?? ''}
                 placeholder="Name, CAS or CIMS ID"
               />
             </div>
@@ -83,9 +128,7 @@ export function CompoundsPage() {
               className="button button--quiet"
               type="button"
               onClick={() => {
-                setDraftSearch('')
-                setSearch(undefined)
-                setOffset(0)
+                updateListParams({ search: null, offset: 0 })
               }}
             >
               Clear
@@ -126,10 +169,13 @@ export function CompoundsPage() {
                             : 'Sort MW from high to low'
                         }
                         onClick={() => {
-                          setOffset(0)
-                          setMolecularWeightOrder((current) =>
-                            current === 'desc' ? 'asc' : 'desc',
-                          )
+                          updateListParams({
+                            molecularWeightOrder:
+                              molecularWeightOrder === 'desc'
+                                ? 'asc'
+                                : 'desc',
+                            offset: 0,
+                          })
                         }}
                       >
                         MW
@@ -159,6 +205,9 @@ export function CompoundsPage() {
                         <Link
                           className="compound-title-link"
                           to={`/compounds/${compound.cims_id}`}
+                          state={{
+                            compoundsListUrl: `${location.pathname}${location.search}`,
+                          }}
                         >
                           {compound.name_prefix}
                           {compound.name}
@@ -207,7 +256,9 @@ export function CompoundsPage() {
               total={compounds.data.total}
               limit={compounds.data.limit}
               offset={compounds.data.offset}
-              onChange={setOffset}
+              onChange={(nextOffset) =>
+                updateListParams({ offset: nextOffset })
+              }
             />
           </>
         ) : (

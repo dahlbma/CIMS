@@ -73,7 +73,17 @@ describe('CompoundDetailPage structures', () => {
           signOut: vi.fn(),
         }}
       >
-        <MemoryRouter initialEntries={['/compounds/23']}>
+        <MemoryRouter
+          initialEntries={[
+            {
+              pathname: '/compounds/23',
+              state: {
+                compoundsListUrl:
+                  '/compounds?search=piperazine&molecular_weight_order=asc&offset=25',
+              },
+            },
+          ]}
+        >
           <Routes>
             <Route
               path="/compounds/:cimsId"
@@ -88,6 +98,9 @@ describe('CompoundDetailPage structures', () => {
     expect(
       screen.getByRole('heading', { name: 'trans-Glutaraldehyde' }),
     ).toBeInTheDocument()
+    expect(
+      screen.queryByText('Name prefix', { selector: 'dt' }),
+    ).not.toBeInTheDocument()
     expect(screen.getByText('Canonical SMILES')).toBeInTheDocument()
     expect(screen.getByText('C5H8O2')).toBeInTheDocument()
     expect(screen.getByText('100.12')).toBeInTheDocument()
@@ -96,6 +109,10 @@ describe('CompoundDetailPage structures', () => {
     expect(screen.getByRole('link', { name: 'Open in editor' })).toHaveAttribute(
       'href',
       '/structure-editor?cimsId=23',
+    )
+    expect(screen.getByRole('link', { name: 'All compounds' })).toHaveAttribute(
+      'href',
+      '/compounds?search=piperazine&molecular_weight_order=asc&offset=25',
     )
     expect(
       await screen.findByAltText('Structure for CIMS 23'),

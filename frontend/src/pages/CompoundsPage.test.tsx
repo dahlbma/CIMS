@@ -1,4 +1,16 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
+import {
+  MemoryRouter,
+  Route,
+  Routes,
+  useNavigate,
+} from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/client'
 import type { Compound } from '../api/types'
@@ -180,6 +192,65 @@ describe('CompoundsPage', () => {
     ).toHaveAttribute('href', '/bottles/B08720')
   })
 
+  it('restores an applied search after returning from a result', async () => {
+    mockedCompounds.mockImplementation(
+      async (_limit, _offset, search) => ({
+        items:
+          search === 'piperazine'
+            ? [{ ...compound, name: 'Piperazine derivative' }]
+            : [],
+        total: search === 'piperazine' ? 1 : 0,
+        limit: 25,
+        offset: 0,
+      }),
+    )
+
+    render(
+      <AuthContext.Provider
+        value={{
+          principal: { user_code: 'test-user', role: 'READER' },
+          isCheckingSession: false,
+          signIn: vi.fn(),
+          signOut: vi.fn(),
+        }}
+      >
+        <MemoryRouter initialEntries={['/compounds']}>
+          <Routes>
+            <Route path="/compounds" element={<CompoundsPage />} />
+            <Route
+              path="/compounds/:cimsId"
+              element={<CompoundDestination />}
+            />
+          </Routes>
+        </MemoryRouter>
+      </AuthContext.Provider>,
+    )
+
+    fireEvent.change(screen.getByPlaceholderText('Name, CAS or CIMS ID'), {
+      target: { value: 'piperazine' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+    fireEvent.click(
+      await screen.findByRole('link', { name: 'Piperazine derivative' }),
+    )
+
+    expect(await screen.findByText('Compound destination')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Browser back' }))
+
+    expect(
+      await screen.findByRole('link', { name: 'Piperazine derivative' }),
+    ).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('Name, CAS or CIMS ID')).toHaveValue(
+      'piperazine',
+    )
+    expect(mockedCompounds).toHaveBeenLastCalledWith(
+      25,
+      0,
+      'piperazine',
+      undefined,
+    )
+  })
+
   it('offers structure registration to administrators', async () => {
     renderCompoundsPage('ADMIN')
 
@@ -190,6 +261,18 @@ describe('CompoundsPage', () => {
     ).toHaveAttribute('href', '/compounds/new')
   })
 })
+
+function CompoundDestination() {
+  const navigate = useNavigate()
+  return (
+    <div>
+      <span>Compound destination</span>
+      <button type="button" onClick={() => navigate(-1)}>
+        Browser back
+      </button>
+    </div>
+  )
+}
 
 function renderCompoundsPage(role: 'READER' | 'ADMIN') {
   return renderRoute(
