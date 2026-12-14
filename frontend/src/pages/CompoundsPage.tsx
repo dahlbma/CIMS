@@ -163,13 +163,9 @@ export function CompoundsPage() {
                           className="compound-title-link"
                           to={`/compounds/${compound.cims_id}`}
                         >
+                          {compound.name_prefix}
                           {compound.name}
                         </Link>
-                        {compound.name_prefix && (
-                          <span className="row-note">
-                            Prefix: {compound.name_prefix}
-                          </span>
-                        )}
                       </td>
                       <td className="mono">{compound.cas_number || '—'}</td>
                       <td className="mono">

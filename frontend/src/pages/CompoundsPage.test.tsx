@@ -117,6 +117,30 @@ describe('CompoundsPage', () => {
     expect(mwHeader).toHaveAttribute('aria-sort', 'ascending')
   })
 
+  it('joins the compound prefix to the displayed name', async () => {
+    mockedCompounds.mockResolvedValue({
+      items: [
+        {
+          ...compound,
+          name_prefix: 'L-',
+          name: 'Cysteine hydrochloride monohydrate',
+        },
+      ],
+      total: 1,
+      limit: 25,
+      offset: 0,
+    })
+
+    renderCompoundsPage('READER')
+
+    expect(
+      await screen.findByRole('link', {
+        name: 'L-Cysteine hydrochloride monohydrate',
+      }),
+    ).toHaveAttribute('href', '/compounds/321')
+    expect(screen.queryByText(/^Prefix:/)).not.toBeInTheDocument()
+  })
+
   it('offers structure registration to administrators', async () => {
     renderCompoundsPage('ADMIN')
 
