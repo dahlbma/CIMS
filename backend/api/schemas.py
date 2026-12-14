@@ -4,7 +4,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Generic, Literal, TypeVar
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 
 
 ResponseItem = TypeVar("ResponseItem")
@@ -53,7 +53,9 @@ class CompoundRead(ApiModel):
     reach_number: str | None
     index_number: str | None
     internal_references: str | None
+    molecular_formula: str | None
     molecular_weight: Decimal | None
+    monoisotopic_mass: Decimal | None
     bottle_count: int
     structure_status: Literal[
         "UNPROCESSED", "VALID", "INVALID", "UNSUPPORTED", "MISSING"
@@ -69,6 +71,20 @@ class CompoundRead(ApiModel):
 
 
 class CompoundStructureWrite(ApiModel):
+    source_smiles: str = Field(min_length=1, max_length=20_000)
+
+
+class RegisterCompoundStructureRequest(ApiModel):
+    name: str = Field(min_length=1, max_length=512)
+    name_prefix: str | None = Field(default=None, max_length=256)
+    cas_number: str | None = Field(default=None, max_length=64)
+    ec_number: str | None = Field(default=None, max_length=64)
+    reach_number: str | None = Field(default=None, max_length=128)
+    index_number: str | None = Field(default=None, max_length=64)
+    internal_references: str | None = Field(
+        default=None,
+        max_length=20_000,
+    )
     source_smiles: str = Field(min_length=1, max_length=20_000)
 
 
@@ -178,7 +194,7 @@ class InventoryRegistrationRead(ApiModel):
 
 
 class BottleCreate(ApiModel):
-    bottle_id: str = Field(min_length=1, max_length=64)
+    bottle_id: str = Field(min_length=1, max_length=6)
     sub_location_id: int = Field(gt=0)
     location_type: str = Field(min_length=1, max_length=48)
     quantity_value: Decimal | None = Field(default=None, ge=0)
@@ -225,6 +241,19 @@ class AddBottlesRequest(ApiModel):
     bottles: list[BottleCreate] = Field(min_length=1, max_length=100)
 
 
+class CloneBottleRequest(ApiModel):
+    new_bottle_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=6,
+    )
+    registered_by_user_code: str = Field(min_length=1, max_length=32)
+
+
+class CloneBottlePreview(ApiModel):
+    new_bottle_id: str
+
+
 class RegisterInventoryResponse(ApiModel):
     cims_id: int
     inventory_registration_id: int
@@ -233,6 +262,7 @@ class RegisterInventoryResponse(ApiModel):
 
 class BottleRead(ApiModel):
     bottle_id: str
+    created_by_user_code: str | None = None
     cims_id: int
     compound_name: str
     inventory_registration_id: int
@@ -294,6 +324,7 @@ class BottleEventRead(ApiModel):
         "LOCATION_TYPE_CHANGED",
     ]
     actor_user_code: str | None
+    actor_user_display_name: str | None = None
     from_sub_location_id: int | None
     to_sub_location_id: int | None
     previous_status: str | None
@@ -328,8 +359,16 @@ class BottleMoveResponse(ApiModel):
 
 
 class DiscardBottleRequest(ApiModel):
+    actor_user_code: str = Field(
+        min_length=1,
+        max_length=32,
+        validation_alias=AliasChoices(
+            "actor_user_code",
+            "discarded_by_user_code",
+            "user_code",
+        ),
+    )
     reason: str = Field(min_length=1, max_length=20_000)
-    discarded_at: date | None = None
 
 
 class RestoreBottleRequest(ApiModel):

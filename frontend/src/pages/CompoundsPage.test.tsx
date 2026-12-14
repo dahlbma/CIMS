@@ -1,6 +1,8 @@
-import { fireEvent, screen } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/client'
+import type { Compound } from '../api/types'
+import { AuthContext } from '../auth/context'
 import { CompoundsPage } from './CompoundsPage'
 import { renderRoute } from '../test/render'
 
@@ -17,8 +19,33 @@ vi.mock('../api/client', async (importOriginal) => {
 
 const mockedCompounds = vi.mocked(api.compounds)
 
+const compound: Compound = {
+  cims_id: 321,
+  name_prefix: null,
+  name: 'Test compound',
+  cas_number: '100-00-0',
+  ec_number: null,
+  reach_number: null,
+  index_number: null,
+  internal_references: null,
+  molecular_formula: null,
+  molecular_weight: '180.156000',
+  monoisotopic_mass: null,
+  bottle_count: 2,
+  structure_status: 'MISSING',
+  source_smiles: null,
+  canonical_smiles: null,
+  inchikey: null,
+  structure_parse_error: null,
+  structure_image_url: null,
+  is_active: true,
+  created_at: '2026-12-01T00:00:00',
+  updated_at: '2026-12-01T00:00:00',
+}
+
 describe('CompoundsPage', () => {
   beforeEach(() => {
+    vi.clearAllMocks()
     mockedCompounds.mockResolvedValue({
       items: [],
       total: 0,
@@ -28,13 +55,91 @@ describe('CompoundsPage', () => {
   })
 
   it('submits a compound search and resets paging', async () => {
-    renderRoute(<CompoundsPage />, '/compounds')
+    renderCompoundsPage('ADMIN')
     fireEvent.change(screen.getByPlaceholderText('Name, CAS or CIMS ID'), {
       target: { value: '354' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Search' }))
 
     await screen.findByText('No compounds matched')
-    expect(mockedCompounds).toHaveBeenLastCalledWith(25, 0, '354')
+    expect(mockedCompounds).toHaveBeenLastCalledWith(
+      25,
+      0,
+      '354',
+      undefined,
+    )
+  })
+
+  it('shows MW and toggles server-side sorting descending then ascending', async () => {
+    mockedCompounds.mockResolvedValue({
+      items: [compound],
+      total: 1,
+      limit: 25,
+      offset: 0,
+    })
+
+    renderCompoundsPage('ADMIN')
+
+    expect(await screen.findByText('180.156')).toBeInTheDocument()
+    let mwHeader = screen.getByRole('columnheader', { name: /MW/ })
+    expect(mwHeader).toHaveAttribute('aria-sort', 'none')
+
+    fireEvent.click(
+      within(mwHeader).getByRole('button', {
+        name: 'Sort MW from high to low',
+      }),
+    )
+    await waitFor(() =>
+      expect(mockedCompounds).toHaveBeenLastCalledWith(
+        25,
+        0,
+        undefined,
+        'desc',
+      ),
+    )
+    mwHeader = await screen.findByRole('columnheader', { name: /MW/ })
+    expect(mwHeader).toHaveAttribute('aria-sort', 'descending')
+
+    fireEvent.click(
+      within(mwHeader).getByRole('button', {
+        name: 'Sort MW from low to high',
+      }),
+    )
+    await waitFor(() =>
+      expect(mockedCompounds).toHaveBeenLastCalledWith(
+        25,
+        0,
+        undefined,
+        'asc',
+      ),
+    )
+    mwHeader = await screen.findByRole('columnheader', { name: /MW/ })
+    expect(mwHeader).toHaveAttribute('aria-sort', 'ascending')
+  })
+
+  it('offers structure registration to administrators', async () => {
+    renderCompoundsPage('ADMIN')
+
+    expect(
+      await screen.findByRole('link', {
+        name: 'Register new structure',
+      }),
+    ).toHaveAttribute('href', '/compounds/new')
   })
 })
+
+function renderCompoundsPage(role: 'READER' | 'ADMIN') {
+  return renderRoute(
+    <AuthContext.Provider
+      value={{
+        principal: { user_code: 'test-user', role },
+        isCheckingSession: false,
+        signIn: vi.fn(),
+        signOut: vi.fn(),
+      }}
+    >
+      <CompoundsPage />
+    </AuthContext.Provider>,
+    '/compounds',
+  )
+}

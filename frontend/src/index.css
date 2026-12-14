@@ -615,6 +615,25 @@ select:focus {
   background: #fbfcfc;
 }
 
+.table-sort-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.table-sort-button:hover,
+.table-sort-button:focus-visible {
+  color: var(--teal);
+}
+
 .compounds-table th:first-child,
 .compounds-table td:first-child {
   width: 84px;
@@ -1101,6 +1120,35 @@ select:focus {
 
 .notice--success span {
   color: #386f65;
+}
+
+.notice--danger {
+  border-color: #e6bfbb;
+  color: #934242;
+  background: #fff3f2;
+}
+
+.notice--danger span {
+  color: #814c4c;
+}
+
+.new-bottle-id {
+  color: #1d586d;
+  font-size: 14px;
+  font-weight: 750;
+  overflow-wrap: anywhere;
+}
+
+.new-bottle-id-input {
+  color: #175e76;
+  font-weight: 750;
+  letter-spacing: 0.02em;
+}
+
+.field-help {
+  color: var(--subtle);
+  font-size: 10px;
+  line-height: 1.4;
 }
 
 .back-link {

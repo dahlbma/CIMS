@@ -2,20 +2,22 @@ import {
   ArrowRightLeft,
   Boxes,
   CheckCircle2,
+  PackagePlus,
   RotateCcw,
   Tag,
   Trash2,
 } from 'lucide-react'
 import { useMemo, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { api } from '../api/client'
-import type { Bottle } from '../api/types'
+import type { Bottle, BottleMutation } from '../api/types'
 import { useAuth } from '../auth/context'
 import { useResource } from '../hooks/useResource'
 import { ErrorState, LoadingState } from './States'
 
 type BottleOperationsProps = {
   bottle: Bottle
-  onChanged: () => void
+  onChanged: (mutation?: BottleMutation) => void
 }
 
 export function BottleOperations({
@@ -23,15 +25,17 @@ export function BottleOperations({
   onChanged,
 }: BottleOperationsProps) {
   const { principal } = useAuth()
+  const isAdmin = principal?.role === 'ADMIN'
   const metadata = useResource(
     async () => {
-      const [destinations, locationTypes] = await Promise.all([
+      const [destinations, locationTypes, users] = await Promise.all([
         api.allSubLocations({ bottle_id: bottle.bottle_id }),
         api.locationTypes(),
+        isAdmin ? api.allUsers() : Promise.resolve([]),
       ])
-      return { destinations, locationTypes }
+      return { destinations, locationTypes, users }
     },
-    [bottle.bottle_id, bottle.location_type],
+    [bottle.bottle_id, bottle.location_type, isAdmin],
   )
   const [destinationId, setDestinationId] = useState('')
   const [moveLocationType, setMoveLocationType] = useState('')
@@ -43,7 +47,7 @@ export function BottleOperations({
   const [classification, setClassification] = useState('')
   const [classificationReason, setClassificationReason] = useState('')
   const [stateReason, setStateReason] = useState('')
-  const [discardedAt, setDiscardedAt] = useState('')
+  const [actorUserCode, setActorUserCode] = useState('')
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
@@ -80,7 +84,7 @@ export function BottleOperations({
     (type) => type.code !== bottle.location_type,
   )
 
-  if (principal?.role !== 'ADMIN') return null
+  if (!isAdmin) return null
   if (metadata.isLoading) {
     return <LoadingState label="Loading inventory operations…" />
   }
@@ -97,11 +101,11 @@ export function BottleOperations({
     setIsSaving(true)
   }
 
-  function finish(message: string): void {
+  function finish(message: string, mutation?: BottleMutation): void {
     setSuccess(message)
     setError(null)
     metadata.reload()
-    onChanged()
+    onChanged(mutation)
   }
 
   function fail(caught: unknown, fallback: string): void {
@@ -173,7 +177,7 @@ export function BottleOperations({
       setQuantity(result.bottle.quantity_value ?? '')
       setQuantityUnit(result.bottle.quantity_unit ?? '')
       setQuantityReason('')
-      finish('Quantity adjusted and audited.')
+      finish('Quantity adjusted and audited.', result)
     } catch (caught) {
       fail(caught, 'The quantity could not be adjusted.')
     } finally {
@@ -189,14 +193,14 @@ export function BottleOperations({
     }
     begin()
     try {
-      await api.changeBottleLocationType(
+      const result = await api.changeBottleLocationType(
         bottle.bottle_id,
         classification,
         classificationReason,
       )
       setClassification('')
       setClassificationReason('')
-      finish('Location type changed with an audit event.')
+      finish('Location type changed with an audit event.', result)
     } catch (caught) {
       fail(caught, 'The location type could not be changed.')
     } finally {
@@ -210,21 +214,28 @@ export function BottleOperations({
       setError('A mandatory reason is required.')
       return
     }
+    if (bottle.status !== 'DISCARDED' && !actorUserCode) {
+      setError('Select the user who discarded the bottle.')
+      return
+    }
     begin()
     try {
       if (bottle.status === 'DISCARDED') {
-        await api.restoreBottle(bottle.bottle_id, stateReason)
-        finish('Bottle restored.')
-      } else {
-        await api.discardBottle(
+        const result = await api.restoreBottle(
           bottle.bottle_id,
           stateReason,
-          discardedAt || undefined,
         )
-        finish('Bottle discarded; the record was retained.')
+        finish('Bottle restored.', result)
+      } else {
+        const result = await api.discardBottle(
+          bottle.bottle_id,
+          stateReason,
+          actorUserCode,
+        )
+        finish('Bottle discarded; the record was retained.', result)
       }
       setStateReason('')
-      setDiscardedAt('')
+      setActorUserCode('')
     } catch (caught) {
       fail(caught, 'The bottle state could not be changed.')
     } finally {
@@ -419,6 +430,24 @@ export function BottleOperations({
           </button>
         </form>
 
+        <div className="operation-panel">
+          <div className="operation-panel__heading">
+            <PackagePlus size={18} />
+            <h3>Create new bottle</h3>
+          </div>
+          <p className="operation-panel__note">
+            Review a new bottle form prefilled with this bottle's details,
+            select who registers it, and confirm creation.
+          </p>
+          <Link
+            className="button button--primary button--wide"
+            to={`/bottles/${encodeURIComponent(bottle.bottle_id)}/create`}
+          >
+            <PackagePlus size={16} />
+            Create new bottle
+          </Link>
+        </div>
+
         <form className="operation-panel" onSubmit={submitState}>
           <div className="operation-panel__heading">
             {bottle.status === 'DISCARDED' ? (
@@ -434,12 +463,24 @@ export function BottleOperations({
           </div>
           {bottle.status !== 'DISCARDED' && (
             <label className="field">
-              <span>Discarded date</span>
-              <input
-                type="date"
-                value={discardedAt}
-                onChange={(event) => setDiscardedAt(event.target.value)}
-              />
+              <span>Discarded by</span>
+              <select
+                value={actorUserCode}
+                onChange={(event) => setActorUserCode(event.target.value)}
+                required
+                disabled={!metadata.data.users.length}
+              >
+                <option value="">
+                  {metadata.data.users.length
+                    ? 'Select a user'
+                    : 'No active users available'}
+                </option>
+                {metadata.data.users.map((user) => (
+                  <option key={user.user_code} value={user.user_code}>
+                    {user.display_name} ({user.user_code})
+                  </option>
+                ))}
+              </select>
             </label>
           )}
           <label className="field">

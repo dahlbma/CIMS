@@ -535,6 +535,8 @@ function StagedBottleCompletion({
           <input
             value={barcode}
             onChange={(event) => setBarcode(event.target.value)}
+            maxLength={6}
+            title="Bottle barcodes can contain at most 6 characters"
             required
           />
         </label>

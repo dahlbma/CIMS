@@ -126,6 +126,14 @@ export function CompoundDetailPage() {
               <dt>Molecular weight</dt>
               <dd>{compound.data.molecular_weight || '—'}</dd>
             </div>
+            <div>
+              <dt>Molecular formula</dt>
+              <dd>{compound.data.molecular_formula || '—'}</dd>
+            </div>
+            <div>
+              <dt>Monoisotopic mass</dt>
+              <dd>{compound.data.monoisotopic_mass || '—'}</dd>
+            </div>
           </dl>
           {compound.data.internal_references && (
             <div className="detail-note">

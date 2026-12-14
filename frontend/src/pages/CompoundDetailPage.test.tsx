@@ -30,7 +30,9 @@ describe('CompoundDetailPage structures', () => {
       reach_number: null,
       index_number: null,
       internal_references: null,
+      molecular_formula: 'C5H8O2',
       molecular_weight: '100.115822',
+      monoisotopic_mass: '100.052429',
       bottle_count: 4,
       structure_status: 'VALID',
       source_smiles: 'O=CCCCC=O',
@@ -83,6 +85,8 @@ describe('CompoundDetailPage structures', () => {
 
     expect(await screen.findByText('Source SMILES')).toBeInTheDocument()
     expect(screen.getByText('Canonical SMILES')).toBeInTheDocument()
+    expect(screen.getByText('C5H8O2')).toBeInTheDocument()
+    expect(screen.getByText('100.052429')).toBeInTheDocument()
     expect(screen.getAllByText('O=CCCCC=O')).toHaveLength(2)
     expect(screen.getByRole('link', { name: 'Open in editor' })).toHaveAttribute(
       'href',

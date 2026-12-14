@@ -12,14 +12,17 @@ import type {
   Location,
   LocationType,
   LoginResponse,
+  MolecularWeightOrder,
   Page,
   Principal,
   RegisterCompoundRequest,
+  RegisterCompoundStructureRequest,
   RegisterInventoryResponse,
   StructureSearchRequest,
   StructureSearchResponse,
   StagedBottle,
   SubLocation,
+  User,
 } from './types'
 
 const TOKEN_KEY = 'cims.api-token'
@@ -154,9 +157,17 @@ export const api = {
 
   me: () => request<Principal>('/me'),
 
-  compounds(limit = 25, offset = 0, search?: string) {
+  compounds(
+    limit = 25,
+    offset = 0,
+    search?: string,
+    molecularWeightOrder?: MolecularWeightOrder,
+  ) {
     return request<Page<Compound>>(
-      withPage('/compounds', limit, offset, { search }),
+      withPage('/compounds', limit, offset, {
+        search,
+        molecular_weight_order: molecularWeightOrder,
+      }),
     )
   },
 
@@ -170,6 +181,13 @@ export const api = {
     return request<Compound>(`/compounds/${cimsId}/structure`, {
       method: 'POST',
       body: JSON.stringify({ source_smiles: sourceSmiles }),
+    })
+  },
+
+  registerCompoundStructure(payload: RegisterCompoundStructureRequest) {
+    return request<Compound>('/compound-structures', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     })
   },
 
@@ -276,14 +294,18 @@ export const api = {
     )
   },
 
-  discardBottle(bottleId: string, reason: string, discardedAt?: string) {
+  discardBottle(
+    bottleId: string,
+    reason: string,
+    actorUserCode: string,
+  ) {
     return request<BottleMutation>(
       `/bottles/${encodeURIComponent(bottleId)}/discard`,
       {
         method: 'POST',
         body: JSON.stringify({
+          actor_user_code: actorUserCode,
           reason,
-          discarded_at: discardedAt || undefined,
         }),
       },
     )
@@ -295,6 +317,32 @@ export const api = {
       {
         method: 'POST',
         body: JSON.stringify({ reason }),
+      },
+    )
+  },
+
+  previewBottleClone(bottleId: string) {
+    return request<{ new_bottle_id: string }>(
+      `/bottles/${encodeURIComponent(bottleId)}/copy-preview`,
+      {
+        method: 'POST',
+      },
+    )
+  },
+
+  cloneBottle(
+    bottleId: string,
+    newBottleId: string,
+    registeredByUserCode: string,
+  ) {
+    return request<BottleMutation>(
+      `/bottles/${encodeURIComponent(bottleId)}/copy`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          new_bottle_id: newBottleId,
+          registered_by_user_code: registeredByUserCode,
+        }),
       },
     )
   },
@@ -402,6 +450,14 @@ export const api = {
 
   locationTypes() {
     return request<LocationType[]>('/location-types')
+  },
+
+  users(limit = 200, offset = 0) {
+    return request<Page<User>>(withPage('/users', limit, offset))
+  },
+
+  allUsers() {
+    return getAllPages((limit, offset) => this.users(limit, offset))
   },
 
   bottleFilterOptions() {

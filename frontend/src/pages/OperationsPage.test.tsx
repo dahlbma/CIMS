@@ -87,7 +87,7 @@ describe('OperationsPage', () => {
     vi.mocked(api.registerCompound).mockResolvedValue({
       cims_id: 501,
       inventory_registration_id: 42,
-      bottle_ids: ['NEW-001'],
+      bottle_ids: ['B90001'],
     })
   })
 
@@ -112,7 +112,7 @@ describe('OperationsPage', () => {
       target: { value: '11' },
     })
     fireEvent.change(screen.getByLabelText('Barcode'), {
-      target: { value: 'NEW-001' },
+      target: { value: 'B90001' },
     })
     fireEvent.change(screen.getByLabelText('Destination'), {
       target: { value: '12' },
@@ -140,7 +140,7 @@ describe('OperationsPage', () => {
           }),
           bottles: [
             expect.objectContaining({
-              bottle_id: 'NEW-001',
+              bottle_id: 'B90001',
               sub_location_id: 12,
               location_type: 'FRIDGE',
               quantity_value: '250',
@@ -151,7 +151,7 @@ describe('OperationsPage', () => {
       ),
     )
     expect(
-      await screen.findByText(/Registered NEW-001/),
+      await screen.findByText(/Registered B90001/),
     ).toBeInTheDocument()
   })
 })

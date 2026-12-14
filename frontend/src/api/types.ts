@@ -38,7 +38,9 @@ export type Compound = {
   reach_number: string | null
   index_number: string | null
   internal_references: string | null
+  molecular_formula: string | null
   molecular_weight: string | null
+  monoisotopic_mass: string | null
   bottle_count: number
   structure_status: StructureStatus
   source_smiles: string | null
@@ -50,6 +52,8 @@ export type Compound = {
   created_at: string
   updated_at: string
 }
+
+export type MolecularWeightOrder = 'asc' | 'desc'
 
 export type StructureSearchResult = Compound & {
   score: number | null
@@ -91,6 +95,15 @@ export type Location = {
   is_active: boolean
 }
 
+export type User = {
+  user_code: string
+  display_name: string
+  email: string | null
+  is_active: boolean
+  created_at: string
+  updated_at: string
+}
+
 export type SubLocation = {
   id: number
   location_id: number
@@ -109,6 +122,7 @@ export type BottleStatus = 'AVAILABLE' | 'CHECKED_OUT' | 'DISCARDED' | 'MISSING'
 
 export type Bottle = {
   bottle_id: string
+  created_by_user_code: string | null
   cims_id: number
   compound_name: string
   inventory_registration_id: number
@@ -214,6 +228,17 @@ export type RegisterCompoundRequest = {
   bottles: BottleCreate[]
 }
 
+export type RegisterCompoundStructureRequest = {
+  name: string
+  name_prefix?: string | null
+  cas_number?: string | null
+  ec_number?: string | null
+  reach_number?: string | null
+  index_number?: string | null
+  internal_references?: string | null
+  source_smiles: string
+}
+
 export type AddBottlesRequest = {
   inventory_registration_id: number
   bottles: BottleCreate[]
@@ -243,6 +268,7 @@ export type BottleEvent = {
   bottle_id: string
   event_type: BottleEventType
   actor_user_code: string | null
+  actor_user_display_name: string | null
   from_sub_location_id: number | null
   to_sub_location_id: number | null
   previous_status: BottleStatus | null
@@ -330,6 +356,7 @@ export type DataQuality = {
 }
 
 export type BottleFilters = {
+  bottle_id?: string
   cims_id?: number
   location_id?: number
   sub_location_id?: number

@@ -132,14 +132,23 @@ Basic endpoints include:
   types.
 - Inventory registrations plus staged barcode-less bottle rows.
 - Compound and bottle registration for administrators.
-- Move, checkout, check-in, discard/restore, quantity adjustment and explicit
+- Move, checkout, check-in, duplicate, discard/restore, quantity adjustment and explicit
   location-type operations for administrators.
+- Creating a bottle from an existing bottle opens a prefilled review page;
+  the proposed six-character `B#####` bottle ID is shown before the user
+  selects the registrar and confirms the copy. Newly entered bottle IDs are
+  limited to six characters so the barcode fits on small labels.
 - `GET /api/users` for administrators.
 - `POST /api/staged-bottles/{id}/complete` materializes a source row only
   after a real barcode is supplied; `TMP-*` candidate IDs are never live
   bottle primary keys.
 - `POST /api/compounds/{cims_id}/structure` parses and stores valid editor
   output for administrators, retaining source and canonical SMILES.
+- `POST /api/compound-structures` registers a new catalogue compound and
+  drawn structure atomically. Equivalent canonical structures are rejected
+  with the existing CIMS ID instead of creating a duplicate. RDKit derives
+  molecular formula, average molecular weight, monoisotopic mass, canonical
+  SMILES, InChI, InChIKey and the search fingerprint automatically.
 - `POST /api/search/structure` performs authenticated exact, substructure or
   thresholded Morgan/Tanimoto similarity search. The API performs RDKit
   fingerprint screening and graph verification; MySQL only stores the source
@@ -163,7 +172,12 @@ when the API runs on another port.
 
 The desktop UI provides compound and bottle search, detail pages, server-side
 bottle filters, event history, expiry/source-registration context, and a data
-quality dashboard. Compound lists show structure thumbnails; detail pages show
+quality dashboard. Discarding a bottle requires both a note and an explicitly
+selected active CIMS user, which is retained as the audit event actor. Compound
+lists show molecular weight and support server-side MW sorting. Administrators
+can register a new compound and chemical structure directly from the catalogue.
+The bottle list supports server-side bottle-ID search without loading the full
+register. Compound detail pages show
 the source SMILES, canonical SMILES, InChIKey and a larger structure image.
 Build and test commands are:
 

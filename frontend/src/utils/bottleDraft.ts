@@ -30,6 +30,9 @@ export function bottleDraftToPayload(draft: BottleDraft): BottleCreate {
   if (!draft.bottle_id.trim()) {
     throw new Error('Enter the scanned bottle barcode.')
   }
+  if (draft.bottle_id.trim().length > 6) {
+    throw new Error('Bottle barcodes cannot be longer than 6 characters.')
+  }
   if (!draft.sub_location_id) {
     throw new Error('Select the bottle destination.')
   }

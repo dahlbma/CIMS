@@ -12,49 +12,40 @@ import { useResource } from '../hooks/useResource'
 const PAGE_SIZE = 50
 
 type DraftFilters = {
+  bottle_id: string
   cims_id: string
   location_id: string
   sub_location_id: string
   user_code: string
   status: BottleStatus | ''
   location_type: string
-  department_id: string
   supplier_id: string
-  unit: string
-  expiry_from: string
-  expiry_to: string
   unclassified: boolean
 }
 
 const emptyDraft = (): DraftFilters => ({
+  bottle_id: '',
   cims_id: '',
   location_id: '',
   sub_location_id: '',
   user_code: '',
   status: '',
   location_type: '',
-  department_id: '',
   supplier_id: '',
-  unit: '',
-  expiry_from: '',
-  expiry_to: '',
   unclassified: false,
 })
 
 function draftToFilters(draft: DraftFilters): BottleFilters {
   const number = (value: string) => (value ? Number(value) : undefined)
   return {
+    bottle_id: draft.bottle_id.trim() || undefined,
     cims_id: number(draft.cims_id),
     location_id: number(draft.location_id),
     sub_location_id: number(draft.sub_location_id),
     user_code: draft.user_code || undefined,
     status: draft.status || undefined,
     location_type: draft.location_type || undefined,
-    department_id: number(draft.department_id),
     supplier_id: number(draft.supplier_id),
-    unit: draft.unit || undefined,
-    expiry_from: draft.expiry_from || undefined,
-    expiry_to: draft.expiry_to || undefined,
     unclassified: draft.unclassified || undefined,
   }
 }
@@ -138,7 +129,7 @@ export function BottlesPage() {
       <PageHeader
         eyebrow="Physical inventory"
         title="All bottles"
-        description="Filter the live bottle register by compound, placement, supplier, quantity and expiry."
+        description="Search the live bottle register by bottle ID, compound, placement, supplier and status."
         actions={
           <span className="page-count">
             {bottles.data?.total.toLocaleString() ?? '—'} bottles
@@ -162,6 +153,17 @@ export function BottlesPage() {
           </button>
         </div>
         <form className="filters-grid" onSubmit={submitFilters}>
+          <label className="field">
+            <span>Bottle ID</span>
+            <input
+              value={draft.bottle_id}
+              onChange={(event) =>
+                update('bottle_id', event.target.value)
+              }
+              placeholder="e.g. B78758"
+              maxLength={64}
+            />
+          </label>
           <label className="field">
             <span>Compound / CIMS ID</span>
             <input
@@ -261,22 +263,6 @@ export function BottlesPage() {
             </select>
           </label>
           <label className="field">
-            <span>Department</span>
-            <select
-              value={draft.department_id}
-              onChange={(event) =>
-                update('department_id', event.target.value)
-              }
-            >
-              <option value="">All departments</option>
-              {metadata.data?.options.departments.map((department) => (
-                <option key={department.id} value={department.id}>
-                  {department.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field">
             <span>Supplier</span>
             <select
               value={draft.supplier_id}
@@ -289,36 +275,6 @@ export function BottlesPage() {
                 </option>
               ))}
             </select>
-          </label>
-          <label className="field">
-            <span>Unit</span>
-            <select
-              value={draft.unit}
-              onChange={(event) => update('unit', event.target.value)}
-            >
-              <option value="">All units</option>
-              {metadata.data?.options.units.map((unit) => (
-                <option key={unit} value={unit}>
-                  {unit}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field">
-            <span>Expiry from</span>
-            <input
-              type="date"
-              value={draft.expiry_from}
-              onChange={(event) => update('expiry_from', event.target.value)}
-            />
-          </label>
-          <label className="field">
-            <span>Expiry to</span>
-            <input
-              type="date"
-              value={draft.expiry_to}
-              onChange={(event) => update('expiry_to', event.target.value)}
-            />
           </label>
           <label className="checkbox-field">
             <input

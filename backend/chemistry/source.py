@@ -9,7 +9,7 @@ from typing import Any, Mapping, Sequence
 
 from openpyxl import load_workbook
 from rdkit import Chem, rdBase
-from rdkit.Chem import rdFingerprintGenerator
+from rdkit.Chem import Descriptors, rdFingerprintGenerator, rdMolDescriptors
 
 from .contracts import EXPECTED_HEADERS
 
@@ -207,6 +207,9 @@ class ParsedSmiles:
     canonical_smiles: str | None
     inchi: str | None
     inchikey: str | None
+    molecular_formula: str | None
+    molecular_weight: Decimal | None
+    monoisotopic_mass: Decimal | None
     fingerprint_blob: bytes | None
     parse_status: str
     parse_error: str | None
@@ -219,6 +222,9 @@ def parse_smiles(source_smiles: str | None) -> dict[str, Any]:
         "canonical_smiles": parsed.canonical_smiles,
         "inchi": parsed.inchi,
         "inchikey": parsed.inchikey,
+        "molecular_formula": parsed.molecular_formula,
+        "molecular_weight": parsed.molecular_weight,
+        "monoisotopic_mass": parsed.monoisotopic_mass,
         "parse_status": parsed.parse_status,
         "parse_error": parsed.parse_error,
         "cxsmiles_trimmed": parsed.cxsmiles_trimmed,
@@ -231,6 +237,9 @@ def parse_structure_smiles(source_smiles: str | None) -> ParsedSmiles:
             canonical_smiles=None,
             inchi=None,
             inchikey=None,
+            molecular_formula=None,
+            molecular_weight=None,
+            monoisotopic_mass=None,
             fingerprint_blob=None,
             parse_status="UNSUPPORTED",
             parse_error="No source SMILES value was supplied.",
@@ -251,6 +260,9 @@ def parse_structure_smiles(source_smiles: str | None) -> ParsedSmiles:
                 canonical_smiles=None,
                 inchi=None,
                 inchikey=None,
+                molecular_formula=None,
+                molecular_weight=None,
+                monoisotopic_mass=None,
                 fingerprint_blob=None,
                 parse_status="INVALID",
                 parse_error="RDKit could not parse the supplied SMILES value.",
@@ -276,6 +288,12 @@ def parse_structure_smiles(source_smiles: str | None) -> ParsedSmiles:
             canonical_smiles=canonical_smiles,
             inchi=inchi or None,
             inchikey=inchikey or None,
+            molecular_formula=rdMolDescriptors.CalcMolFormula(mol),
+            molecular_weight=_rounded_decimal(Descriptors.MolWt(mol), 6),
+            monoisotopic_mass=_rounded_decimal(
+                rdMolDescriptors.CalcExactMolWt(mol),
+                9,
+            ),
             fingerprint_blob=bytes(fingerprint.ToBinary()),
             parse_status="VALID",
             parse_error=None,
@@ -288,6 +306,11 @@ def _text(value: object) -> str | None:
         return None
     result = str(value).strip()
     return result or None
+
+
+def _rounded_decimal(value: float, places: int) -> Decimal:
+    quantum = Decimal(1).scaleb(-places)
+    return Decimal(str(value)).quantize(quantum)
 
 
 def _decimal(value: str | None) -> Decimal | None:

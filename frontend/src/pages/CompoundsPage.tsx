@@ -1,23 +1,42 @@
-import { Beaker, Search } from 'lucide-react'
+import {
+  ArrowDown,
+  ArrowUp,
+  Atom,
+  Beaker,
+  ChevronsUpDown,
+  Search,
+} from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api/client'
+import type { MolecularWeightOrder } from '../api/types'
+import { useAuth } from '../auth/context'
 import { StructureBadge } from '../components/Badges'
 import { CompoundStructure } from '../components/CompoundStructure'
 import { PageHeader } from '../components/PageHeader'
 import { Pagination } from '../components/Pagination'
 import { EmptyState, ErrorState, LoadingState } from '../components/States'
 import { useResource } from '../hooks/useResource'
+import { formatNumber } from '../utils/format'
 
 const PAGE_SIZE = 25
 
 export function CompoundsPage() {
+  const { principal } = useAuth()
   const [draftSearch, setDraftSearch] = useState('')
   const [search, setSearch] = useState<string | undefined>()
+  const [molecularWeightOrder, setMolecularWeightOrder] =
+    useState<MolecularWeightOrder>()
   const [offset, setOffset] = useState(0)
   const compounds = useResource(
-    () => api.compounds(PAGE_SIZE, offset, search),
-    [offset, search],
+    () =>
+      api.compounds(
+        PAGE_SIZE,
+        offset,
+        search,
+        molecularWeightOrder,
+      ),
+    [offset, search, molecularWeightOrder],
   )
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
@@ -32,6 +51,17 @@ export function CompoundsPage() {
         eyebrow="Catalogue"
         title="Compounds"
         description="Find catalogue chemicals by CIMS ID, product name or CAS number."
+        actions={
+          principal?.role === 'ADMIN' ? (
+            <Link
+              className="button button--primary"
+              to="/compounds/new"
+            >
+              <Atom size={16} />
+              Register new structure
+            </Link>
+          ) : undefined
+        }
       />
 
       <section className="card toolbar-card">
@@ -80,6 +110,40 @@ export function CompoundsPage() {
                     <th>Structure</th>
                     <th>Compound</th>
                     <th>CAS</th>
+                    <th
+                      aria-sort={
+                        molecularWeightOrder === 'desc'
+                          ? 'descending'
+                          : molecularWeightOrder === 'asc'
+                            ? 'ascending'
+                            : 'none'
+                      }
+                    >
+                      <button
+                        className="table-sort-button"
+                        type="button"
+                        aria-label={
+                          molecularWeightOrder === 'desc'
+                            ? 'Sort MW from low to high'
+                            : 'Sort MW from high to low'
+                        }
+                        onClick={() => {
+                          setOffset(0)
+                          setMolecularWeightOrder((current) =>
+                            current === 'desc' ? 'asc' : 'desc',
+                          )
+                        }}
+                      >
+                        MW
+                        {molecularWeightOrder === 'desc' ? (
+                          <ArrowDown size={13} aria-hidden="true" />
+                        ) : molecularWeightOrder === 'asc' ? (
+                          <ArrowUp size={13} aria-hidden="true" />
+                        ) : (
+                          <ChevronsUpDown size={13} aria-hidden="true" />
+                        )}
+                      </button>
+                    </th>
                     <th>CIMS ID</th>
                     <th>Bottles</th>
                     <th>Structure data</th>
@@ -108,6 +172,9 @@ export function CompoundsPage() {
                         )}
                       </td>
                       <td className="mono">{compound.cas_number || '—'}</td>
+                      <td className="mono">
+                        {formatNumber(compound.molecular_weight)}
+                      </td>
                       <td className="mono">{compound.cims_id}</td>
                       <td>
                         <span className="count-chip">

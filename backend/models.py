@@ -346,7 +346,11 @@ class Compound(Base):
     reach_number: Mapped[str | None] = mapped_column(String(128))
     index_number: Mapped[str | None] = mapped_column(String(64))
     internal_references: Mapped[str | None] = mapped_column(Text)
+    molecular_formula: Mapped[str | None] = mapped_column(String(128))
     molecular_weight: Mapped[Decimal | None] = mapped_column(Numeric(18, 6))
+    monoisotopic_mass: Mapped[Decimal | None] = mapped_column(
+        Numeric(18, 9)
+    )
     is_active: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=text("1")
     )
@@ -561,6 +565,10 @@ class Bottle(Base):
         CheckConstraint(
             "status <> 'DISCARDED' OR discarded_at IS NOT NULL",
             name="chk_bottles_discarded_date",
+        ),
+        CheckConstraint(
+            "length(bottle_id) <= 6",
+            name="chk_bottles_short_id",
         ),
         TABLE_OPTIONS,
     )

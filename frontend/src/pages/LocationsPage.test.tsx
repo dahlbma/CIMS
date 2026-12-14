@@ -20,6 +20,7 @@ vi.mock('../api/client', async (importOriginal) => {
 
 const bottle: Bottle = {
   bottle_id: 'B-100',
+  created_by_user_code: 'admin',
   cims_id: 23,
   compound_name: 'Ethanol',
   inventory_registration_id: 7,

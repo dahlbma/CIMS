@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -125,3 +126,6 @@ def test_parse_smiles_reports_public_result_shape() -> None:
     assert result["parse_status"] == "VALID"
     assert result["canonical_smiles"] == "CCO"
     assert result["inchikey"]
+    assert result["molecular_formula"] == "C2H6O"
+    assert result["molecular_weight"] == Decimal("46.069000")
+    assert result["monoisotopic_mass"] == Decimal("46.041864812")

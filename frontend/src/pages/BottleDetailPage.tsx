@@ -1,14 +1,15 @@
 import {
   ArrowLeft,
-  CalendarClock,
   Factory,
   FlaskConical,
   History,
   MapPin,
   Package,
 } from 'lucide-react'
+import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api } from '../api/client'
+import type { BottleMutation } from '../api/types'
 import { StatusBadge, TypeBadge } from '../components/Badges'
 import { BottleOperations } from '../components/BottleOperations'
 import { PageHeader } from '../components/PageHeader'
@@ -17,7 +18,6 @@ import { useResource } from '../hooks/useResource'
 import {
   formatDate,
   formatDateTime,
-  formatNumber,
   formatQuantity,
   titleCase,
 } from '../utils/format'
@@ -31,16 +31,31 @@ export function BottleDetailPage() {
     () => api.bottleEvents(bottleId, 100, 0),
     [bottleId],
   )
+  const [latestMutation, setLatestMutation] =
+    useState<BottleMutation | null>(null)
 
   if (!bottleId) {
     return <ErrorState error={new Error('The bottle ID is missing.')} />
   }
-  if (bottle.isLoading) return <LoadingState label="Loading bottle…" />
+  if (bottle.isLoading && !bottle.data) {
+    return <LoadingState label="Loading bottle…" />
+  }
   if (bottle.error) {
     return <ErrorState error={bottle.error} onRetry={bottle.reload} />
   }
   if (!bottle.data) return null
-  const item = bottle.data
+  const activeMutation =
+    latestMutation?.bottle.bottle_id === bottleId ? latestMutation : null
+  const item = activeMutation?.bottle ?? bottle.data
+  const fetchedEvents = events.data?.items ?? []
+  const visibleEvents = activeMutation
+    ? [
+        activeMutation.event,
+        ...fetchedEvents.filter(
+          (event) => event.id !== activeMutation.event.id,
+        ),
+      ]
+    : fetchedEvents
 
   return (
     <div className="page-stack">
@@ -60,6 +75,17 @@ export function BottleDetailPage() {
         }
       />
 
+      {item.status === 'DISCARDED' && (
+        <div className="notice notice--danger" role="status">
+          <strong>This bottle is discarded</strong>
+          <span>
+            {item.discarded_at
+              ? `Discarded on ${formatDate(item.discarded_at)}. `
+              : ''}
+            The record and its audit history are retained in CIMS.
+          </span>
+        </div>
+      )}
       {!item.location_type && (
         <div className="notice notice--warning">
           <strong>Classification needed</strong>
@@ -95,12 +121,6 @@ export function BottleDetailPage() {
           <small>{item.location_name || item.sub_location_kind}</small>
         </article>
         <article className="summary-tile">
-          <CalendarClock size={20} />
-          <span>Expiry</span>
-          <strong>{formatDate(item.expiry_date)}</strong>
-          <small>{item.expiry_raw === '0' ? 'No expiry date' : item.expiry_raw || 'Not supplied'}</small>
-        </article>
-        <article className="summary-tile">
           <Factory size={20} />
           <span>Supplier</span>
           <strong>{item.supplier_name || 'Not supplied'}</strong>
@@ -120,12 +140,28 @@ export function BottleDetailPage() {
               <dd className="mono">{item.bottle_id}</dd>
             </div>
             <div>
-              <dt>Location type</dt>
-              <dd><TypeBadge type={item.location_type} /></dd>
+              <dt>Created by</dt>
+              <dd className="mono">{item.created_by_user_code || '—'}</dd>
             </div>
             <div>
-              <dt>Item count</dt>
-              <dd>{formatNumber(item.item_count)}</dd>
+              <dt>Discarded</dt>
+              <dd>
+                {item.status === 'DISCARDED' ? (
+                  <span className="badge badge--status badge--discarded">
+                    Yes
+                  </span>
+                ) : (
+                  'No'
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt>Discarded date</dt>
+              <dd>{formatDate(item.discarded_at)}</dd>
+            </div>
+            <div>
+              <dt>Location type</dt>
+              <dd><TypeBadge type={item.location_type} /></dd>
             </div>
             <div>
               <dt>Normalized quantity</dt>
@@ -158,10 +194,6 @@ export function BottleDetailPage() {
             <div>
               <dt>Quality</dt>
               <dd>{item.quality || '—'}</dd>
-            </div>
-            <div>
-              <dt>Import country</dt>
-              <dd>{item.import_country || '—'}</dd>
             </div>
           </dl>
           {item.free_text && (
@@ -220,7 +252,8 @@ export function BottleDetailPage() {
 
       <BottleOperations
         bottle={item}
-        onChanged={() => {
+        onChanged={(mutation) => {
+          setLatestMutation(mutation ?? null)
           bottle.reload()
           events.reload()
         }}
@@ -234,34 +267,41 @@ export function BottleDetailPage() {
           </div>
           <History size={21} />
         </div>
-        {events.isLoading ? (
+        {events.isLoading && !events.data && !activeMutation ? (
           <LoadingState label="Loading event history…" />
-        ) : events.error ? (
-          <ErrorState error={events.error} onRetry={events.reload} />
         ) : (
-          <ol className="timeline">
-            {events.data?.items.map((event) => (
-              <li key={event.id} className="timeline__item">
-                <div className="timeline__marker" />
-                <div className="timeline__content">
-                  <div className="timeline__heading">
-                    <strong>{titleCase(event.event_type)}</strong>
-                    <time>{formatDateTime(event.occurred_at)}</time>
+          <>
+            {events.error && (
+              <ErrorState error={events.error} onRetry={events.reload} />
+            )}
+            <ol className="timeline">
+              {visibleEvents.map((event) => (
+                <li key={event.id} className="timeline__item">
+                  <div className="timeline__marker" />
+                  <div className="timeline__content">
+                    <div className="timeline__heading">
+                      <strong>{titleCase(event.event_type)}</strong>
+                      <time>{formatDateTime(event.occurred_at)}</time>
+                    </div>
+                    <div className="timeline__meta">
+                      {event.actor_user_code
+                        ? event.actor_user_display_name
+                          ? `By ${event.actor_user_display_name} (${event.actor_user_code})`
+                          : `By ${event.actor_user_code}`
+                        : event.actor_user_display_name
+                          ? `By ${event.actor_user_display_name}`
+                          : 'System/import event'}
+                      {event.previous_status &&
+                        ` · ${titleCase(event.previous_status)} → ${titleCase(
+                          event.new_status || event.previous_status,
+                        )}`}
+                    </div>
+                    {event.note && <p>{event.note}</p>}
                   </div>
-                  <div className="timeline__meta">
-                    {event.actor_user_code
-                      ? `By ${event.actor_user_code}`
-                      : 'System/import event'}
-                    {event.previous_status &&
-                      ` · ${titleCase(event.previous_status)} → ${titleCase(
-                        event.new_status || event.previous_status,
-                      )}`}
-                  </div>
-                  {event.note && <p>{event.note}</p>}
-                </div>
-              </li>
-            ))}
-          </ol>
+                </li>
+              ))}
+            </ol>
+          </>
         )}
       </section>
     </div>

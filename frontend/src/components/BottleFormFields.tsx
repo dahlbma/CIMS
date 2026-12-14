@@ -61,7 +61,9 @@ export function BottleFormFields({
           id={`${prefix}-barcode`}
           value={draft.bottle_id}
           onChange={(event) => update('bottle_id', event.target.value)}
+          maxLength={6}
           placeholder="Scan or enter barcode"
+          title="Bottle barcodes can contain at most 6 characters"
           required
         />
       </label>

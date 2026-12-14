@@ -79,6 +79,14 @@ describe('BottlesPage', () => {
     renderRoute(<BottlesPage />, '/bottles')
 
     await screen.findByText('A5300')
+    expect(screen.getByLabelText('Bottle ID')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Department')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Expiry from')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Expiry to')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Unit')).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Bottle ID'), {
+      target: { value: 'B78758' },
+    })
     fireEvent.change(screen.getByLabelText('Status'), {
       target: { value: 'AVAILABLE' },
     })
@@ -92,6 +100,7 @@ describe('BottlesPage', () => {
       50,
       0,
       expect.objectContaining({
+        bottle_id: 'B78758',
         status: 'AVAILABLE',
         location_type: 'FRIDGE',
       }),

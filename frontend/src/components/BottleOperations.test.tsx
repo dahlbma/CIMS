@@ -13,8 +13,11 @@ vi.mock('../api/client', async (importOriginal) => {
     api: {
       ...original.api,
       allSubLocations: vi.fn(),
+      allUsers: vi.fn(),
       locationTypes: vi.fn(),
       checkoutBottle: vi.fn(),
+      cloneBottle: vi.fn(),
+      discardBottle: vi.fn(),
       adjustBottleQuantity: vi.fn(),
     },
   }
@@ -22,6 +25,7 @@ vi.mock('../api/client', async (importOriginal) => {
 
 const bottle: Bottle = {
   bottle_id: 'B-1',
+  created_by_user_code: 'admin',
   cims_id: 20,
   compound_name: 'Compound',
   inventory_registration_id: 8,
@@ -71,6 +75,7 @@ const event: BottleEvent = {
   bottle_id: 'B-1',
   event_type: 'QUANTITY_ADJUSTED',
   actor_user_code: 'admin',
+  actor_user_display_name: 'Administrator',
   from_sub_location_id: null,
   to_sub_location_id: null,
   previous_status: null,
@@ -91,6 +96,7 @@ const authValue = {
 
 describe('BottleOperations', () => {
   beforeEach(() => {
+    vi.clearAllMocks()
     vi.mocked(api.allSubLocations).mockResolvedValue([
       {
         id: 10,
@@ -119,6 +125,24 @@ describe('BottleOperations', () => {
         is_active: true,
       },
     ])
+    vi.mocked(api.allUsers).mockResolvedValue([
+      {
+        user_code: 'admin',
+        display_name: 'Administrator',
+        email: null,
+        is_active: true,
+        created_at: '2026-01-01T00:00:00',
+        updated_at: '2026-01-01T00:00:00',
+      },
+      {
+        user_code: 'reader',
+        display_name: 'Reader',
+        email: null,
+        is_active: true,
+        created_at: '2026-01-01T00:00:00',
+        updated_at: '2026-01-01T00:00:00',
+      },
+    ])
     vi.mocked(api.locationTypes).mockResolvedValue([
       {
         code: 'FRIDGE',
@@ -138,6 +162,24 @@ describe('BottleOperations', () => {
     vi.mocked(api.adjustBottleQuantity).mockResolvedValue({
       bottle: { ...bottle, quantity_value: '8' },
       event,
+    })
+    vi.mocked(api.discardBottle).mockResolvedValue({
+      bottle: {
+        ...bottle,
+        status: 'DISCARDED',
+        discarded_at: '2026-01-02',
+        discard_reason: 'Bottle damaged.',
+      },
+      event: {
+        ...event,
+        event_type: 'DISCARDED',
+        actor_user_code: 'reader',
+        actor_user_display_name: 'Reader',
+        previous_status: 'AVAILABLE',
+        new_status: 'DISCARDED',
+        quantity_delta: null,
+        note: 'Bottle damaged.',
+      },
     })
   })
 
@@ -183,5 +225,78 @@ describe('BottleOperations', () => {
       ),
     )
     expect(onChanged).toHaveBeenCalled()
+  })
+
+  it('requires a selected system user when discarding a bottle', async () => {
+    const onChanged = vi.fn()
+    renderRoute(
+      <AuthContext.Provider value={authValue}>
+        <BottleOperations bottle={bottle} onChanged={onChanged} />
+      </AuthContext.Provider>,
+    )
+
+    await screen.findByRole('heading', { name: 'Inventory operations' })
+    const discardForm = screen
+      .getByRole('heading', { name: 'Discard bottle' })
+      .closest('form')
+    if (!discardForm) throw new Error('Discard form was not rendered.')
+    const form = within(discardForm)
+    const discardedBy = form.getByLabelText('Discarded by')
+
+    expect(discardedBy).toBeRequired()
+    expect(
+      form.getByRole('option', { name: 'Reader (reader)' }),
+    ).toBeInTheDocument()
+    fireEvent.change(form.getByLabelText('Mandatory reason'), {
+      target: { value: 'Bottle damaged.' },
+    })
+    fireEvent.submit(discardForm)
+
+    await screen.findByText('Select the user who discarded the bottle.')
+    expect(api.discardBottle).not.toHaveBeenCalled()
+
+    fireEvent.change(discardedBy, { target: { value: 'reader' } })
+    expect(form.queryByLabelText('Discarded date')).not.toBeInTheDocument()
+    fireEvent.click(form.getByRole('button', { name: 'Discard bottle' }))
+
+    await waitFor(() =>
+      expect(api.discardBottle).toHaveBeenCalledWith(
+        'B-1',
+        'Bottle damaged.',
+        'reader',
+      ),
+    )
+    expect(onChanged).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: expect.objectContaining({
+          event_type: 'DISCARDED',
+          actor_user_code: 'reader',
+          actor_user_display_name: 'Reader',
+        }),
+      }),
+    )
+  })
+
+  it('opens a prefilled create page for a matching bottle', async () => {
+    renderRoute(
+      <AuthContext.Provider value={authValue}>
+        <BottleOperations bottle={bottle} onChanged={vi.fn()} />
+      </AuthContext.Provider>,
+    )
+
+    await screen.findByRole('heading', { name: 'Inventory operations' })
+    const createPanel = screen
+      .getByRole('heading', { name: 'Create new bottle' })
+      .closest('.operation-panel')
+    if (!createPanel) throw new Error('Create bottle panel was not rendered.')
+    expect(
+      within(createPanel as HTMLElement).getByRole('link', {
+        name: 'Create new bottle',
+      }),
+    ).toHaveAttribute(
+      'href',
+      '/bottles/B-1/create',
+    )
+    expect(api.cloneBottle).not.toHaveBeenCalled()
   })
 })

@@ -10,7 +10,12 @@ import {
 } from 'lucide-react'
 import { useCallback, useState, type FormEvent } from 'react'
 import type { Ketcher } from 'ketcher-core'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+} from 'react-router-dom'
 import { api } from '../api/client'
 import type {
   Compound,
@@ -27,31 +32,61 @@ import { useResource } from '../hooks/useResource'
 
 const SEARCH_PAGE_SIZE = 25
 
+type StructureSearchHistorySnapshot = {
+  query: string
+  mode: StructureSearchMode
+  threshold: string
+  offset: number
+  result: StructureSearchResponse
+}
+
+type StructureEditorLocationState = {
+  structureSearch?: StructureSearchHistorySnapshot
+}
+
 export function StructureEditorPage() {
   const { principal } = useAuth()
+  const location = useLocation()
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
+  const restoredSearch = (
+    location.state as StructureEditorLocationState | null
+  )?.structureSearch
   const cimsId = searchParams.get('cimsId')
   const numericCimsId = cimsId ? Number(cimsId) : null
   const hasInvalidCimsId =
     cimsId !== null &&
     (!Number.isInteger(numericCimsId) || (numericCimsId ?? 0) <= 0)
+  const restoredQuery =
+    restoredSearch?.result.query_canonical_smiles ??
+    restoredSearch?.query ??
+    ''
   const [compoundInput, setCompoundInput] = useState(cimsId ?? '')
   const [ketcher, setKetcher] = useState<Ketcher | null>(null)
   const [editorError, setEditorError] = useState<string | null>(null)
-  const [smiles, setSmiles] = useState('')
+  const [smiles, setSmiles] = useState(restoredQuery)
+  const [restoredInitialStructure] = useState(restoredQuery || null)
   const [molfile, setMolfile] = useState('')
   const [isExporting, setIsExporting] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [copied, setCopied] = useState(false)
   const [saveMessage, setSaveMessage] = useState<string | null>(null)
-  const [searchMode, setSearchMode] =
-    useState<StructureSearchMode>('SUBSTRUCTURE')
-  const [similarityThreshold, setSimilarityThreshold] = useState('0.70')
+  const [searchMode, setSearchMode] = useState<StructureSearchMode>(
+    restoredSearch?.mode ?? 'SUBSTRUCTURE',
+  )
+  const [similarityThreshold, setSimilarityThreshold] = useState(
+    restoredSearch?.threshold ?? '0.70',
+  )
   const [searchResult, setSearchResult] =
-    useState<StructureSearchResponse | null>(null)
-  const [searchQuery, setSearchQuery] = useState('')
-  const [searchOffset, setSearchOffset] = useState(0)
+    useState<StructureSearchResponse | null>(
+      restoredSearch?.result ?? null,
+    )
+  const [searchQuery, setSearchQuery] = useState(
+    restoredSearch?.query ?? '',
+  )
+  const [searchOffset, setSearchOffset] = useState(
+    restoredSearch?.offset ?? 0,
+  )
   const [isSearching, setIsSearching] = useState(false)
 
   const compound = useResource<Compound | null>(
@@ -78,6 +113,29 @@ export function StructureEditorPage() {
       return
     }
     navigate(`/structure-editor?cimsId=${Number(value)}`)
+  }
+
+  function replaceSearchHistory(
+    snapshot: StructureSearchHistorySnapshot | null,
+  ) {
+    const currentState =
+      location.state &&
+      typeof location.state === 'object' &&
+      !Array.isArray(location.state)
+        ? { ...(location.state as Record<string, unknown>) }
+        : {}
+    if (snapshot) {
+      currentState.structureSearch = snapshot
+    } else {
+      delete currentState.structureSearch
+    }
+    navigate(
+      `${location.pathname}${location.search}`,
+      {
+        replace: true,
+        state: Object.keys(currentState).length ? currentState : null,
+      },
+    )
   }
 
   async function exportStructure(): Promise<{
@@ -192,6 +250,13 @@ export function StructureEditorPage() {
       setSearchQuery(query)
       setSearchOffset(offset)
       setSearchResult(result)
+      replaceSearchHistory({
+        query: result.query_canonical_smiles,
+        mode: searchMode,
+        threshold: similarityThreshold,
+        offset,
+        result,
+      })
     } catch (error) {
       setEditorError(
         error instanceof Error
@@ -228,6 +293,7 @@ export function StructureEditorPage() {
 
   const selectedCompound = compound.data
   const initialStructure =
+    restoredInitialStructure ??
     selectedCompound?.canonical_smiles ??
     selectedCompound?.source_smiles ??
     null
@@ -395,6 +461,7 @@ export function StructureEditorPage() {
               onChange={(event) => {
                 setSearchMode(event.target.value as StructureSearchMode)
                 setSearchResult(null)
+                replaceSearchHistory(null)
               }}
             >
               <option value="EXACT">Exact canonical structure</option>
@@ -414,6 +481,7 @@ export function StructureEditorPage() {
                 onChange={(event) => {
                   setSimilarityThreshold(event.target.value)
                   setSearchResult(null)
+                  replaceSearchHistory(null)
                 }}
               />
             </label>

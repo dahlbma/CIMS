@@ -6,11 +6,13 @@ import { BottleDetailPage } from './pages/BottleDetailPage'
 import { BottlesPage } from './pages/BottlesPage'
 import { CompoundDetailPage } from './pages/CompoundDetailPage'
 import { CompoundsPage } from './pages/CompoundsPage'
+import { CreateBottlePage } from './pages/CreateBottlePage'
 import { DataQualityPage } from './pages/DataQualityPage'
 import { LoginPage } from './pages/LoginPage'
 import { LocationsPage } from './pages/LocationsPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { OperationsPage } from './pages/OperationsPage'
+import { RegisterStructurePage } from './pages/RegisterStructurePage'
 import { StructureEditorPage } from './pages/StructureEditorPage'
 
 export default function App() {
@@ -24,6 +26,10 @@ export default function App() {
               <Route index element={<Navigate to="/compounds" replace />} />
               <Route path="/compounds" element={<CompoundsPage />} />
               <Route
+                path="/compounds/new"
+                element={<RegisterStructurePage />}
+              />
+              <Route
                 path="/compounds/:cimsId"
                 element={<CompoundDetailPage />}
               />
@@ -32,6 +38,10 @@ export default function App() {
               <Route
                 path="/bottles/:bottleId"
                 element={<BottleDetailPage />}
+              />
+              <Route
+                path="/bottles/:bottleId/create"
+                element={<CreateBottlePage />}
               />
               <Route path="/quality" element={<DataQualityPage />} />
               <Route path="/operations" element={<OperationsPage />} />

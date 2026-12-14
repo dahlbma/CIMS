@@ -30,6 +30,8 @@ from .schemas import (
     BottleRead,
     ChangeBottleLocationTypeRequest,
     CheckoutBottleRequest,
+    CloneBottlePreview,
+    CloneBottleRequest,
     CompleteStagedBottleRequest,
     CompoundRead,
     CompoundStructureWrite,
@@ -45,6 +47,7 @@ from .schemas import (
     Page,
     PrincipalResponse,
     RegisterCompoundRequest,
+    RegisterCompoundStructureRequest,
     RegisterInventoryResponse,
     RestoreBottleRequest,
     StagedBottleRead,
@@ -56,11 +59,13 @@ from .schemas import (
 from .services import (
     InventoryOperationError,
     ResourceNotFoundError,
+    StructureAlreadyRegisteredError,
     StructureOperationError,
     add_compound_bottles,
     adjust_inventory_bottle_quantity,
     change_inventory_bottle_location_type,
     complete_staged_bottle,
+    clone_inventory_bottle,
     discard_inventory_bottle,
     get_bottle,
     get_compound,
@@ -77,6 +82,8 @@ from .services import (
     list_sub_locations,
     list_users,
     move_inventory_bottle,
+    preview_bottle_clone,
+    register_compound_structure,
     register_compound_inventory,
     restore_inventory_bottle,
     save_compound_structure,
@@ -151,6 +158,9 @@ def me(
 @router.get("/compounds", response_model=Page[CompoundRead])
 def compounds(
     search: str | None = Query(default=None, min_length=1, max_length=255),
+    molecular_weight_order: Literal["asc", "desc"] | None = Query(
+        default=None
+    ),
     limit: Limit = 50,
     offset: Offset = 0,
     session: Session = Depends(get_session),
@@ -159,10 +169,47 @@ def compounds(
     items, total = list_compounds(
         session,
         search=search,
+        molecular_weight_order=molecular_weight_order,
         limit=limit,
         offset=offset,
     )
     return Page(items=items, total=total, limit=limit, offset=offset)
+
+
+@router.post(
+    "/compound-structures",
+    response_model=CompoundRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def register_structure(
+    request: RegisterCompoundStructureRequest,
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(require_admin),
+) -> CompoundRead:
+    try:
+        return register_compound_structure(
+            session,
+            request=request,
+            actor_user_code=principal.user_code,
+        )
+    except StructureAlreadyRegisteredError as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+    except StructureOperationError as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from exc
+    except InventoryOperationError as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
 
 
 @router.post(
@@ -294,6 +341,7 @@ def compound_bottles(
     _not_found_to_404(get_compound, session, cims_id)
     items, total = list_bottles(
         session,
+        bottle_id=None,
         cims_id=cims_id,
         sub_location_id=None,
         location_id=None,
@@ -340,6 +388,7 @@ def add_bottles(
 
 @router.get("/bottles", response_model=Page[BottleRead])
 def bottles(
+    bottle_id: str | None = Query(default=None, min_length=1, max_length=64),
     cims_id: int | None = None,
     sub_location_id: int | None = None,
     location_id: int | None = None,
@@ -361,6 +410,7 @@ def bottles(
 ) -> Page[BottleRead]:
     items, total = list_bottles(
         session,
+        bottle_id=bottle_id,
         cims_id=cims_id,
         sub_location_id=sub_location_id,
         location_id=location_id,
@@ -487,6 +537,50 @@ def checkin(
             required_destination_kind="PHYSICAL",
         )
     except BottleMoveError as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+
+
+@router.post(
+    "/bottles/{bottle_id}/copy-preview",
+    response_model=CloneBottlePreview,
+)
+def preview_copy_bottle(
+    bottle_id: str,
+    session: Session = Depends(get_session),
+    _: Principal = Depends(require_admin),
+) -> CloneBottlePreview:
+    try:
+        return preview_bottle_clone(session, bottle_id=bottle_id)
+    except InventoryOperationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+
+
+@router.post(
+    "/bottles/{bottle_id}/copy",
+    response_model=BottleMutationResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def copy_bottle(
+    bottle_id: str,
+    request: CloneBottleRequest,
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(require_admin),
+) -> BottleMutationResponse:
+    try:
+        return clone_inventory_bottle(
+            session,
+            bottle_id=bottle_id,
+            request=request,
+            actor_user_code=principal.user_code,
+        )
+    except InventoryOperationError as exc:
         session.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

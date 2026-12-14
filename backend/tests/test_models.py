@@ -30,6 +30,14 @@ EXPECTED_TABLES = {
 def test_metadata_matches_phase1_table_contract() -> None:
     assert set(Base.metadata.tables) == EXPECTED_TABLES
     assert Base.metadata.tables["bottles"].c.location_type.nullable is True
+    assert Base.metadata.tables["compound"].c.molecular_formula.nullable
+    assert Base.metadata.tables["compound"].c.monoisotopic_mass.nullable
+    assert "chk_bottles_short_id" in {
+        constraint.name
+        for constraint in Base.metadata.tables[
+            "bottles"
+        ].constraints
+    }
     assert (
         "sub_location_id",
         "location_type",

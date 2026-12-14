@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal, InvalidOperation
-from typing import Any
+from itertools import chain
+from typing import Any, Literal
 
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -17,6 +18,7 @@ from backend.chemistry.search import (
 from backend.chemistry.source import (
     FINGERPRINT_ALGORITHM,
     FINGERPRINT_BITS,
+    ParsedSmiles,
     parse_structure_smiles,
 )
 from backend.importer.contracts import LOCATION_TYPE_VALUES
@@ -48,6 +50,8 @@ from .schemas import (
     BottleMutationResponse,
     BottleRead,
     ChangeBottleLocationTypeRequest,
+    CloneBottlePreview,
+    CloneBottleRequest,
     CompleteStagedBottleRequest,
     CompoundRead,
     DataQualityAliasRead,
@@ -62,6 +66,7 @@ from .schemas import (
     LocationRead,
     LocationTypeRead,
     RegisterCompoundRequest,
+    RegisterCompoundStructureRequest,
     RegisterInventoryResponse,
     RestoreBottleRequest,
     StagedBottleRead,
@@ -86,10 +91,19 @@ class StructureOperationError(RuntimeError):
     pass
 
 
+class StructureAlreadyRegisteredError(RuntimeError):
+    def __init__(self, cims_id: int) -> None:
+        self.cims_id = cims_id
+        super().__init__(
+            f"This structure is already registered as CIMS {cims_id}."
+        )
+
+
 def list_compounds(
     session: Session,
     *,
     search: str | None,
+    molecular_weight_order: Literal["asc", "desc"] | None,
     limit: int,
     offset: int,
 ) -> tuple[list[CompoundRead], int]:
@@ -114,7 +128,7 @@ def list_compounds(
         .group_by(Bottle.cims_id)
         .subquery()
     )
-    records = session.execute(
+    compound_records_query = (
         query.add_columns(
             func.coalesce(bottle_counts.c.bottle_count, 0).label(
                 "bottle_count"
@@ -133,9 +147,25 @@ def list_compounds(
             CompoundStructure,
             CompoundStructure.cims_id == Compound.cims_id,
         )
-        .order_by(Compound.name, Compound.cims_id)
-        .limit(limit)
-        .offset(offset)
+    )
+    if molecular_weight_order is None:
+        compound_records_query = compound_records_query.order_by(
+            Compound.name, Compound.cims_id
+        )
+    else:
+        weight_order = (
+            Compound.molecular_weight.desc()
+            if molecular_weight_order == "desc"
+            else Compound.molecular_weight.asc()
+        )
+        compound_records_query = compound_records_query.order_by(
+            Compound.molecular_weight.is_(None),
+            weight_order,
+            Compound.name,
+            Compound.cims_id,
+        )
+    records = session.execute(
+        compound_records_query.limit(limit).offset(offset)
     ).all()
     return [
         CompoundRead.model_validate(
@@ -244,15 +274,7 @@ def save_compound_structure(
     ).first()
     if compound is None:
         raise ResourceNotFoundError(f"Compound {cims_id} was not found.")
-    parsed = parse_structure_smiles(request.source_smiles)
-    if (
-        parsed.parse_status != "VALID"
-        or parsed.canonical_smiles is None
-        or parsed.fingerprint_blob is None
-    ):
-        raise StructureOperationError(
-            parsed.parse_error or "The submitted structure is invalid."
-        )
+    parsed = _require_valid_structure(request.source_smiles)
     structure = session.scalars(
         select(CompoundStructure)
         .where(CompoundStructure.cims_id == cims_id)
@@ -261,15 +283,10 @@ def save_compound_structure(
     if structure is None:
         structure = CompoundStructure(cims_id=cims_id)
         session.add(structure)
-    structure.source_smiles = request.source_smiles
-    structure.canonical_smiles = parsed.canonical_smiles
-    structure.inchi = parsed.inchi
-    structure.inchikey = parsed.inchikey
-    structure.fingerprint_algorithm = FINGERPRINT_ALGORITHM
-    structure.fingerprint_bits = FINGERPRINT_BITS
-    structure.fingerprint_blob = parsed.fingerprint_blob
-    structure.parse_status = "VALID"
-    structure.parse_error = None
+    _set_compound_structure(structure, request.source_smiles, parsed)
+    compound.molecular_formula = parsed.molecular_formula
+    compound.molecular_weight = parsed.molecular_weight
+    compound.monoisotopic_mass = parsed.monoisotopic_mass
     _flush_structure_mutation(session)
     try:
         session.commit()
@@ -280,6 +297,56 @@ def save_compound_structure(
             "an existing database record."
         ) from exc
     return get_compound(session, cims_id)
+
+
+def register_compound_structure(
+    session: Session,
+    *,
+    request: RegisterCompoundStructureRequest,
+    actor_user_code: str,
+) -> CompoundRead:
+    _require_active_actor(session, actor_user_code)
+    name = request.name.strip()
+    if not name:
+        raise StructureOperationError("Compound name is required.")
+    parsed = _require_valid_structure(request.source_smiles)
+    existing = _find_existing_structure(
+        session,
+        canonical_smiles=parsed.canonical_smiles,
+    )
+    if existing is not None:
+        raise StructureAlreadyRegisteredError(existing)
+    compound = Compound(
+        name=name,
+        name_prefix=request.name_prefix,
+        cas_number=request.cas_number,
+        ec_number=request.ec_number,
+        reach_number=request.reach_number,
+        index_number=request.index_number,
+        internal_references=request.internal_references,
+        molecular_formula=parsed.molecular_formula,
+        molecular_weight=parsed.molecular_weight,
+        monoisotopic_mass=parsed.monoisotopic_mass,
+        is_active=True,
+    )
+    session.add(compound)
+    _flush_structure_mutation(session)
+    structure = CompoundStructure(cims_id=compound.cims_id)
+    _set_compound_structure(
+        structure,
+        request.source_smiles,
+        parsed,
+    )
+    session.add(structure)
+    _flush_structure_mutation(session)
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        raise StructureOperationError(
+            "The compound structure could not be registered."
+        ) from exc
+    return get_compound(session, compound.cims_id)
 
 
 def search_compound_structures(
@@ -533,6 +600,7 @@ def list_staged_bottles(
 def list_bottles(
     session: Session,
     *,
+    bottle_id: str | None,
     cims_id: int | None,
     sub_location_id: int | None,
     location_id: int | None,
@@ -559,6 +627,10 @@ def list_bottles(
             joinedload(Bottle.supplier),
         )
     )
+    if bottle_id is not None and bottle_id.strip():
+        query = query.where(
+            Bottle.bottle_id.ilike(f"%{bottle_id.strip()}%")
+        )
     if cims_id is not None:
         query = query.where(Bottle.cims_id == cims_id)
     if sub_location_id is not None:
@@ -603,15 +675,23 @@ def list_bottles(
     if expiry_to is not None:
         query = query.where(Bottle.expiry_date <= expiry_to)
     total = _count(session, query)
-    rows = session.scalars(
-        query.order_by(Bottle.bottle_id).limit(limit).offset(offset)
+    rows = session.execute(
+        query.add_columns(_created_by_user_code())
+        .order_by(Bottle.bottle_id)
+        .limit(limit)
+        .offset(offset)
     ).unique().all()
-    return [BottleRead.model_validate(row) for row in rows], total
+    return [
+        BottleRead.model_validate(row[0]).model_copy(
+            update={"created_by_user_code": row[1]}
+        )
+        for row in rows
+    ], total
 
 
 def get_bottle(session: Session, bottle_id: str) -> BottleRead:
-    row = session.scalars(
-        select(Bottle)
+    row = session.execute(
+        select(Bottle, _created_by_user_code())
         .where(Bottle.bottle_id == bottle_id)
         .options(
             joinedload(Bottle.compound),
@@ -624,7 +704,9 @@ def get_bottle(session: Session, bottle_id: str) -> BottleRead:
     ).unique().first()
     if row is None:
         raise ResourceNotFoundError(f"Bottle {bottle_id!r} was not found.")
-    return BottleRead.model_validate(row)
+    return BottleRead.model_validate(row[0]).model_copy(
+        update={"created_by_user_code": row[1]}
+    )
 
 
 def list_bottle_events(
@@ -638,12 +720,21 @@ def list_bottle_events(
         raise ResourceNotFoundError(f"Bottle {bottle_id!r} was not found.")
     query = select(BottleEvent).where(BottleEvent.bottle_id == bottle_id)
     total = _count(session, query)
-    rows = session.scalars(
-        query.order_by(BottleEvent.occurred_at.desc(), BottleEvent.id.desc())
+    rows = session.execute(
+        select(BottleEvent, User.display_name)
+        .outerjoin(
+            User,
+            User.user_code == BottleEvent.actor_user_code,
+        )
+        .where(BottleEvent.bottle_id == bottle_id)
+        .order_by(BottleEvent.occurred_at.desc(), BottleEvent.id.desc())
         .limit(limit)
         .offset(offset)
     ).all()
-    return [BottleEventRead.model_validate(row) for row in rows], total
+    return [
+        _bottle_event_read(row[0], row[1])
+        for row in rows
+    ], total
 
 
 def list_locations(
@@ -974,6 +1065,126 @@ def add_compound_bottles(
     )
 
 
+def clone_inventory_bottle(
+    session: Session,
+    *,
+    bottle_id: str,
+    request: CloneBottleRequest,
+    actor_user_code: str,
+) -> BottleMutationResponse:
+    _require_active_actor(session, actor_user_code)
+    registered_by = _require_active_actor(
+        session, request.registered_by_user_code
+    )
+    source = _lock_bottle(session, bottle_id)
+    compound = session.get(Compound, source.cims_id)
+    if compound is None or not compound.is_active:
+        raise InventoryOperationError(
+            f"Compound {source.cims_id} does not exist or is inactive."
+        )
+    registration = session.scalars(
+        select(InventoryRegistration)
+        .where(InventoryRegistration.id == source.inventory_registration_id)
+        .with_for_update()
+    ).one_or_none()
+    if registration is None:
+        raise InventoryOperationError(
+            "The source inventory registration no longer exists."
+        )
+    if registration.discarded_at is not None:
+        raise InventoryOperationError(
+            "Cannot create a bottle for a discarded inventory registration."
+        )
+    destination, accepted_types = _lock_sub_location(
+        session, source.sub_location_id
+    )
+    if source.location_type is not None:
+        _require_active_location_type(session, source.location_type)
+        if (
+            destination.kind != "USER"
+            and source.location_type not in accepted_types
+        ):
+            raise InventoryOperationError(
+                f"Sub-location {destination.id} no longer accepts "
+                f"location_type {source.location_type!r}."
+            )
+    if source.supplier_id is not None:
+        supplier = session.scalars(
+            select(Supplier).where(
+                Supplier.id == source.supplier_id,
+                Supplier.is_active.is_(True),
+            )
+        ).first()
+        if supplier is None:
+            raise InventoryOperationError(
+                f"Supplier {source.supplier_id} does not exist or is inactive."
+            )
+
+    new_bottle_id = (
+        _validate_new_barcode(request.new_bottle_id)
+        if request.new_bottle_id is not None
+        else _generate_bottle_id(session)
+    )
+    _validate_barcode_available(session, new_bottle_id)
+    status = (
+        "CHECKED_OUT" if destination.kind == "USER" else "AVAILABLE"
+    )
+    bottle = Bottle(
+        bottle_id=new_bottle_id,
+        cims_id=source.cims_id,
+        inventory_registration_id=source.inventory_registration_id,
+        sub_location_id=destination.id,
+        location_type=source.location_type,
+        quantity_value=source.quantity_value,
+        quantity_unit=source.quantity_unit,
+        normalized_quantity_value=source.normalized_quantity_value,
+        normalized_quantity_unit=source.normalized_quantity_unit,
+        item_count=source.item_count,
+        supplier_id=source.supplier_id,
+        purchaser_reference=source.purchaser_reference,
+        article_number=source.article_number,
+        concentration=source.concentration,
+        package_size=source.package_size,
+        package_unit=source.package_unit,
+        quality=source.quality,
+        batch_number=source.batch_number,
+        expiry_raw=source.expiry_raw,
+        expiry_date=source.expiry_date,
+        free_text=source.free_text,
+        import_country=source.import_country,
+        status=status,
+        is_placeholder_id=False,
+        source_record_type="MANUAL",
+    )
+    session.add(bottle)
+    _flush_mutation(session)
+    event = BottleEvent(
+        bottle_id=new_bottle_id,
+        event_type="REGISTERED",
+        actor_user_code=registered_by.user_code,
+        to_sub_location_id=destination.id,
+        new_status=status,
+        new_location_type=source.location_type,
+        note=f"Bottle created from bottle {source.bottle_id}.",
+    )
+    session.add(event)
+    _flush_mutation(session)
+    event_id = event.id
+    _commit_mutation(session)
+    return _bottle_mutation_response(session, new_bottle_id, event_id)
+
+
+def preview_bottle_clone(
+    session: Session,
+    *,
+    bottle_id: str,
+) -> CloneBottlePreview:
+    source = session.get(Bottle, bottle_id)
+    if source is None:
+        raise InventoryOperationError(f"Bottle {bottle_id!r} was not found.")
+    return CloneBottlePreview(new_bottle_id=_generate_bottle_id(session))
+
+
 def complete_staged_bottle(
     session: Session,
     *,
@@ -1123,18 +1334,21 @@ def discard_inventory_bottle(
     actor_user_code: str,
 ) -> BottleMutationResponse:
     _require_active_actor(session, actor_user_code)
+    discard_actor = _require_active_actor(
+        session, request.actor_user_code
+    )
     bottle = _lock_bottle(session, bottle_id)
     if bottle.status == "DISCARDED":
         raise InventoryOperationError("The bottle is already discarded.")
     reason = _required_text(request.reason, "Discard reason")
     previous_status = bottle.status
     bottle.status = "DISCARDED"
-    bottle.discarded_at = request.discarded_at or date.today()
+    bottle.discarded_at = date.today()
     bottle.discard_reason = reason
     event = BottleEvent(
         bottle_id=bottle.bottle_id,
         event_type="DISCARDED",
-        actor_user_code=actor_user_code,
+        actor_user_code=discard_actor.user_code,
         from_sub_location_id=bottle.sub_location_id,
         to_sub_location_id=bottle.sub_location_id,
         previous_status=previous_status,
@@ -1403,6 +1617,59 @@ def _require_active_actor(session: Session, user_code: str) -> User:
     return actor
 
 
+def _require_valid_structure(source_smiles: str) -> ParsedSmiles:
+    parsed = parse_structure_smiles(source_smiles)
+    if (
+        parsed.parse_status != "VALID"
+        or parsed.canonical_smiles is None
+        or parsed.fingerprint_blob is None
+    ):
+        raise StructureOperationError(
+            parsed.parse_error or "The submitted structure is invalid."
+        )
+    return parsed
+
+
+def _set_compound_structure(
+    structure: CompoundStructure,
+    source_smiles: str,
+    parsed: ParsedSmiles,
+) -> None:
+    structure.source_smiles = source_smiles
+    structure.canonical_smiles = parsed.canonical_smiles
+    structure.inchi = parsed.inchi
+    structure.inchikey = parsed.inchikey
+    structure.fingerprint_algorithm = FINGERPRINT_ALGORITHM
+    structure.fingerprint_bits = FINGERPRINT_BITS
+    structure.fingerprint_blob = parsed.fingerprint_blob
+    structure.parse_status = "VALID"
+    structure.parse_error = None
+
+
+def _find_existing_structure(
+    session: Session,
+    *,
+    canonical_smiles: str,
+) -> int | None:
+    query = (
+        select(
+            CompoundStructure.cims_id,
+            CompoundStructure.canonical_smiles,
+        )
+        .join(Compound, Compound.cims_id == CompoundStructure.cims_id)
+        .where(
+            Compound.is_active.is_(True),
+            CompoundStructure.parse_status == "VALID",
+            CompoundStructure.canonical_smiles == canonical_smiles,
+        )
+    )
+    for cims_id, _ in session.execute(
+        query.order_by(CompoundStructure.cims_id)
+    ):
+        return int(cims_id)
+    return None
+
+
 def _require_active_department(
     session: Session,
     department_id: int,
@@ -1526,6 +1793,31 @@ def _validate_new_barcodes(
     return barcodes
 
 
+def _generate_bottle_id(session: Session) -> str:
+    compact_ids = session.scalars(
+        select(Bottle.bottle_id).where(Bottle.bottle_id.like("B_____"))
+    ).all()
+    used_numbers = {
+        int(bottle_id[1:])
+        for bottle_id in compact_ids
+        if len(bottle_id) == 6
+        and bottle_id.startswith("B")
+        and bottle_id[1:].isdigit()
+    }
+    start = (max(used_numbers) + 1) if used_numbers else 1
+    candidates = chain(
+        range(start, 100_000),
+        range(1, start),
+    )
+    for number in candidates:
+        candidate = f"B{number:05d}"
+        if number not in used_numbers:
+            return candidate
+    raise InventoryOperationError(
+        "No unused short bottle IDs remain."
+    )
+
+
 def _validate_barcode_available(
     session: Session,
     barcode: str,
@@ -1548,6 +1840,10 @@ def _validate_new_barcode(value: str) -> str:
     if barcode.casefold().startswith("tmp-"):
         raise InventoryOperationError(
             "Temporary candidate IDs cannot be used as live bottle keys."
+        )
+    if len(barcode) > 6:
+        raise InventoryOperationError(
+            "Bottle barcodes cannot be longer than 6 characters."
         )
     return barcode
 
@@ -1767,9 +2063,27 @@ def _bottle_mutation_response(
         raise RuntimeError(
             f"Committed bottle event {event_id} could not be reloaded."
         )
+    actor_display_name = (
+        session.scalar(
+            select(User.display_name).where(
+                User.user_code == event.actor_user_code
+            )
+        )
+        if event.actor_user_code is not None
+        else None
+    )
     return BottleMutationResponse(
         bottle=get_bottle(session, bottle_id),
-        event=BottleEventRead.model_validate(event),
+        event=_bottle_event_read(event, actor_display_name),
+    )
+
+
+def _bottle_event_read(
+    event: BottleEvent,
+    actor_display_name: str | None,
+) -> BottleEventRead:
+    return BottleEventRead.model_validate(event).model_copy(
+        update={"actor_user_display_name": actor_display_name}
     )
 
 
@@ -1778,6 +2092,21 @@ def _move_with_connection(
     **kwargs,
 ) -> BottleMoveResult:
     return move_bottle(session.connection(), **kwargs)
+
+
+def _created_by_user_code():
+    return (
+        select(BottleEvent.actor_user_code)
+        .where(
+            BottleEvent.bottle_id == Bottle.bottle_id,
+            BottleEvent.event_type == "REGISTERED",
+            BottleEvent.actor_user_code.is_not(None),
+        )
+        .order_by(BottleEvent.occurred_at, BottleEvent.id)
+        .limit(1)
+        .correlate(Bottle)
+        .scalar_subquery()
+    )
 
 
 def _count(session: Session, query: Select) -> int:

@@ -1,5 +1,10 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import {
+  MemoryRouter,
+  Route,
+  Routes,
+  useNavigate,
+} from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { api } from '../api/client'
@@ -52,7 +57,9 @@ const compound = {
   reach_number: null,
   index_number: null,
   internal_references: null,
+  molecular_formula: 'C5H8O2',
   molecular_weight: '100.115822',
+  monoisotopic_mass: '100.052429',
   bottle_count: 4,
   structure_status: 'VALID' as const,
   source_smiles: 'O=CCCCC=O source',
@@ -81,9 +88,25 @@ function renderEditor(path: string) {
             path="/structure-editor"
             element={<StructureEditorPage />}
           />
+          <Route
+            path="/compounds/:cimsId"
+            element={<CompoundDestination />}
+          />
         </Routes>
       </MemoryRouter>
     </AuthContext.Provider>,
+  )
+}
+
+function CompoundDestination() {
+  const navigate = useNavigate()
+  return (
+    <div>
+      <span>Compound destination</span>
+      <button type="button" onClick={() => navigate(-1)}>
+        Browser back
+      </button>
+    </div>
   )
 }
 
@@ -180,5 +203,46 @@ describe('StructureEditorPage', () => {
       limit: 25,
       offset: 0,
     })
+  })
+
+  it('restores structure search results after browser back', async () => {
+    const resultCompound = {
+      ...compound,
+      cims_id: 24,
+      name: 'Search result compound',
+      structure_status: 'MISSING' as const,
+    }
+    vi.mocked(api.searchStructures).mockResolvedValue({
+      items: [{ ...resultCompound, score: 1 }],
+      total: 1,
+      limit: 25,
+      offset: 0,
+      mode: 'SUBSTRUCTURE',
+      query_canonical_smiles: 'O=CCCCC=O',
+      threshold: 0.7,
+    })
+    editorMock.getSmiles.mockResolvedValue('O=CCCCC=O')
+
+    renderEditor('/structure-editor')
+
+    await screen.findByTestId('initial-structure')
+    fireEvent.click(screen.getByRole('button', { name: 'Initialize editor' }))
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Search structures' }),
+    )
+    fireEvent.click(
+      await screen.findByRole('link', { name: 'Search result compound' }),
+    )
+
+    expect(await screen.findByText('Compound destination')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Browser back' }))
+
+    expect(
+      await screen.findByRole('link', { name: 'Search result compound' }),
+    ).toBeInTheDocument()
+    expect(screen.getByTestId('initial-structure')).toHaveTextContent(
+      'O=CCCCC=O',
+    )
+    expect(api.searchStructures).toHaveBeenCalledOnce()
   })
 })

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import date
+from decimal import Decimal
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
@@ -272,8 +274,57 @@ def test_reader_can_page_compounds_and_bottles(client: TestClient) -> None:
     )
     assert bottles.status_code == 200
     assert bottles.json()["items"][0]["bottle_id"] == "B500"
+    assert bottles.json()["items"][0]["created_by_user_code"] is None
     assert bottles.json()["items"][0]["location_type"] is None
     assert bottles.json()["items"][0]["department_name"] == "CIMS test"
+
+
+def test_compounds_sort_by_molecular_weight_with_missing_values_last(
+    client: TestClient,
+) -> None:
+    with Session(client.app.state.engine) as session:
+        existing = session.get(Compound, 500)
+        assert existing is not None
+        existing.molecular_weight = Decimal("50")
+        session.add_all(
+            [
+                Compound(
+                    cims_id=501,
+                    name="Unknown weight",
+                    molecular_weight=None,
+                ),
+                Compound(
+                    cims_id=502,
+                    name="Low weight",
+                    molecular_weight=Decimal("20"),
+                ),
+                Compound(
+                    cims_id=503,
+                    name="High weight",
+                    molecular_weight=Decimal("100"),
+                ),
+            ]
+        )
+        session.commit()
+
+    headers = {"Authorization": "Bearer reader-token"}
+    descending = client.get(
+        "/api/compounds?molecular_weight_order=desc",
+        headers=headers,
+    )
+    ascending = client.get(
+        "/api/compounds?molecular_weight_order=asc",
+        headers=headers,
+    )
+
+    assert descending.status_code == 200, descending.text
+    assert ascending.status_code == 200, ascending.text
+    assert [
+        item["cims_id"] for item in descending.json()["items"]
+    ] == [503, 500, 502, 501]
+    assert [
+        item["cims_id"] for item in ascending.json()["items"]
+    ] == [502, 500, 503, 501]
 
 
 def test_phase3_filter_options_and_data_quality(
@@ -308,6 +359,27 @@ def test_bottle_list_supports_phase3_unclassified_filter(
     assert response.status_code == 200
     assert response.json()["total"] == 1
     assert response.json()["items"][0]["bottle_id"] == "B500"
+
+
+def test_bottle_list_searches_by_bottle_id(
+    client: TestClient,
+) -> None:
+    headers = {"Authorization": "Bearer reader-token"}
+
+    matched = client.get(
+        "/api/bottles?bottle_id=b50",
+        headers=headers,
+    )
+    missing = client.get(
+        "/api/bottles?bottle_id=B99999",
+        headers=headers,
+    )
+
+    assert matched.status_code == 200
+    assert matched.json()["total"] == 1
+    assert matched.json()["items"][0]["bottle_id"] == "B500"
+    assert missing.status_code == 200
+    assert missing.json()["total"] == 0
 
 
 def test_users_route_requires_admin(client: TestClient) -> None:
@@ -440,7 +512,7 @@ def test_admin_registers_compound_and_adds_bottles(
             },
             "bottles": [
                 {
-                    "bottle_id": "NEW-001",
+                    "bottle_id": "B90001",
                     "sub_location_id": fridge_id,
                     "location_type": "FRIDGE",
                     "quantity_value": "250",
@@ -453,7 +525,7 @@ def test_admin_registers_compound_and_adds_bottles(
     assert created.status_code == 201, created.text
     cims_id = created.json()["cims_id"]
     registration_id = created.json()["inventory_registration_id"]
-    assert created.json()["bottle_ids"] == ["NEW-001"]
+    assert created.json()["bottle_ids"] == ["B90001"]
     registrations = client.get(
         f"/api/compounds/{cims_id}/registrations",
         headers=admin_headers,
@@ -469,7 +541,7 @@ def test_admin_registers_compound_and_adds_bottles(
             "inventory_registration_id": registration_id,
             "bottles": [
                 {
-                    "bottle_id": "NEW-002",
+                    "bottle_id": "B90002",
                     "sub_location_id": fridge_id,
                     "location_type": "FRIDGE",
                     "quantity_value": "100",
@@ -480,15 +552,79 @@ def test_admin_registers_compound_and_adds_bottles(
     )
     assert added.status_code == 201, added.text
     bottle = client.get(
-        "/api/bottles/NEW-002",
+        "/api/bottles/B90002",
         headers=admin_headers,
     )
     events = client.get(
-        "/api/bottles/NEW-002/events",
+        "/api/bottles/B90002/events",
         headers=admin_headers,
     )
     assert bottle.json()["inventory_registration_id"] == registration_id
     assert events.json()["items"][0]["event_type"] == "REGISTERED"
+
+
+def test_admin_registers_new_structure_without_duplicate(
+    client: TestClient,
+) -> None:
+    headers = {"Authorization": "Bearer admin-token"}
+    before = client.get(
+        "/api/compounds?limit=10&offset=0",
+        headers=headers,
+    ).json()["total"]
+
+    duplicate_imported = client.post(
+        "/api/compound-structures",
+        headers=headers,
+        json={
+            "name": "Duplicate ethanol",
+            "source_smiles": "OCC",
+        },
+    )
+    assert duplicate_imported.status_code == 409
+    assert duplicate_imported.json()["detail"] == (
+        "This structure is already registered as CIMS 500."
+    )
+    assert (
+        client.get("/api/compounds", headers=headers).json()["total"]
+        == before
+    )
+
+    created = client.post(
+        "/api/compound-structures",
+        headers=headers,
+        json={
+            "name": "Ethylamine",
+            "cas_number": "75-04-7",
+            "source_smiles": "CCN",
+        },
+    )
+    assert created.status_code == 201, created.text
+    created_compound = created.json()
+    assert created_compound["name"] == "Ethylamine"
+    assert created_compound["canonical_smiles"] == "CCN"
+    assert created_compound["molecular_formula"] == "C2H7N"
+    assert created_compound["molecular_weight"] == "45.085000"
+    assert created_compound["monoisotopic_mass"] == "45.057849224"
+    assert created_compound["structure_status"] == "VALID"
+    assert created_compound["bottle_count"] == 0
+
+    duplicate_new = client.post(
+        "/api/compound-structures",
+        headers=headers,
+        json={
+            "name": "Equivalent ethylamine",
+            "source_smiles": "NCC",
+        },
+    )
+    assert duplicate_new.status_code == 409
+    assert duplicate_new.json()["detail"] == (
+        f"This structure is already registered as CIMS "
+        f"{created_compound['cims_id']}."
+    )
+    assert (
+        client.get("/api/compounds", headers=headers).json()["total"]
+        == before + 1
+    )
 
 
 def test_admin_runs_bottle_state_operations_with_audit_events(
@@ -519,13 +655,37 @@ def test_admin_runs_bottle_state_operations_with_audit_events(
     assert adjusted.json()["bottle"]["quantity_value"] == "8.5"
     assert adjusted.json()["event"]["quantity_delta"] == "-1.500000"
 
-    discarded = client.post(
+    missing_discard_actor = client.post(
         "/api/bottles/B500/discard",
         headers=admin_headers,
         json={"reason": "Bottle damaged."},
     )
+    assert missing_discard_actor.status_code == 422
+
+    supplied_discard_date = client.post(
+        "/api/bottles/B500/discard",
+        headers=admin_headers,
+        json={
+            "actor_user_code": "r-reader",
+            "reason": "Bottle damaged.",
+            "discarded_at": "2000-01-01",
+        },
+    )
+    assert supplied_discard_date.status_code == 422
+
+    discarded = client.post(
+        "/api/bottles/B500/discard",
+        headers=admin_headers,
+        json={
+            "actor_user_code": "r-reader",
+            "reason": "Bottle damaged.",
+        },
+    )
     assert discarded.status_code == 200, discarded.text
     assert discarded.json()["bottle"]["status"] == "DISCARDED"
+    assert discarded.json()["bottle"]["discarded_at"] == str(date.today())
+    assert discarded.json()["event"]["actor_user_code"] == "r-reader"
+    assert discarded.json()["event"]["actor_user_display_name"] == "Reader"
 
     restored = client.post(
         "/api/bottles/B500/restore",
@@ -546,6 +706,109 @@ def test_admin_runs_bottle_state_operations_with_audit_events(
         "QUANTITY_ADJUSTED",
         "LOCATION_TYPE_CHANGED",
     ]
+    discarded_event = next(
+        event for event in events if event["event_type"] == "DISCARDED"
+    )
+    assert discarded_event["actor_user_code"] == "r-reader"
+    assert discarded_event["actor_user_display_name"] == "Reader"
+
+
+def test_admin_creates_bottle_copy_with_selected_registrar(
+    client: TestClient,
+) -> None:
+    headers = {"Authorization": "Bearer admin-token"}
+    source = client.get(
+        "/api/bottles/B500",
+        headers=headers,
+    )
+    assert source.status_code == 200, source.text
+
+    preview = client.post(
+        "/api/bottles/B500/copy-preview",
+        headers=headers,
+    )
+    assert preview.status_code == 200, preview.text
+    new_bottle_id = preview.json()["new_bottle_id"]
+    assert len(new_bottle_id) == 6
+    assert new_bottle_id.startswith("B")
+    assert new_bottle_id[1:].isdigit()
+
+    overlong_id = client.post(
+        "/api/bottles/B500/copy",
+        headers=headers,
+        json={
+            "new_bottle_id": "CIMS-12345678",
+            "registered_by_user_code": "r-reader",
+        },
+    )
+    assert overlong_id.status_code == 422
+
+    missing_registrar = client.post(
+        "/api/bottles/B500/copy",
+        headers=headers,
+        json={"new_bottle_id": new_bottle_id},
+    )
+    assert missing_registrar.status_code == 422
+
+    invalid_registrar = client.post(
+        "/api/bottles/B500/copy",
+        headers=headers,
+        json={
+            "new_bottle_id": new_bottle_id,
+            "registered_by_user_code": "not-a-user",
+        },
+    )
+    assert invalid_registrar.status_code == 409
+
+    copied = client.post(
+        "/api/bottles/B500/copy",
+        headers=headers,
+        json={
+            "new_bottle_id": new_bottle_id,
+            "registered_by_user_code": "r-reader",
+        },
+    )
+
+    assert copied.status_code == 201, copied.text
+    source_bottle = source.json()
+    new_bottle = copied.json()["bottle"]
+    assert new_bottle["bottle_id"] == new_bottle_id
+    assert new_bottle["bottle_id"] != source_bottle["bottle_id"]
+    for field in (
+        "cims_id",
+        "inventory_registration_id",
+        "sub_location_id",
+        "location_type",
+        "quantity_value",
+        "quantity_unit",
+        "normalized_quantity_value",
+        "normalized_quantity_unit",
+        "item_count",
+        "supplier_id",
+        "purchaser_reference",
+        "article_number",
+        "concentration",
+        "package_size",
+        "package_unit",
+        "quality",
+        "batch_number",
+        "expiry_raw",
+        "expiry_date",
+        "free_text",
+        "import_country",
+    ):
+        assert new_bottle[field] == source_bottle[field]
+    assert new_bottle["status"] == "AVAILABLE"
+    assert new_bottle["created_by_user_code"] == "r-reader"
+    assert new_bottle["discarded_at"] is None
+    assert new_bottle["discard_reason"] is None
+    assert new_bottle["is_placeholder_id"] is False
+    assert copied.json()["event"]["event_type"] == "REGISTERED"
+    assert copied.json()["event"]["actor_user_code"] == "r-reader"
+    assert copied.json()["event"]["actor_user_display_name"] == "Reader"
+    assert copied.json()["event"]["note"] == (
+        "Bottle created from bottle B500."
+    )
 
 
 def test_reader_cannot_run_inventory_operations(client: TestClient) -> None:
@@ -642,11 +905,11 @@ def test_admin_completes_barcode_less_staged_bottle(
     completed = client.post(
         f"/api/staged-bottles/{staging_row_id}/complete",
         headers=admin_headers,
-        json={"bottle_id": "SCANNED-2999"},
+        json={"bottle_id": "B29990"},
     )
 
     assert completed.status_code == 200, completed.text
-    assert completed.json()["bottle"]["bottle_id"] == "SCANNED-2999"
+    assert completed.json()["bottle"]["bottle_id"] == "B29990"
     assert completed.json()["bottle"]["location_type"] == "FRIDGE"
     assert completed.json()["bottle"]["quantity_value"] == "12.5"
     assert completed.json()["event"]["event_type"] == "REGISTERED"
@@ -704,6 +967,9 @@ def test_admin_saves_rdkit_standardized_structure(
     assert response.json()["canonical_smiles"] == "CCO"
     assert response.json()["structure_status"] == "VALID"
     assert response.json()["inchikey"] == "LFQSCWFLJHTTHZ-UHFFFAOYSA-N"
+    assert response.json()["molecular_formula"] == "C2H6O"
+    assert response.json()["molecular_weight"] == "46.069000"
+    assert response.json()["monoisotopic_mass"] == "46.041864812"
     with Session(client.app.state.engine) as session:
         stored = session.get(CompoundStructure, 500)
         assert stored is not None
