@@ -357,6 +357,10 @@ class Compound(Base):
     created_at: Mapped[datetime] = created_at_column()
     updated_at: Mapped[datetime] = updated_at_column()
 
+    @property
+    def display_name(self) -> str:
+        return f"{self.name_prefix or ''}{self.name}"
+
 
 class CompoundStructure(Base):
     __tablename__ = "compound_structures"
@@ -658,7 +662,7 @@ class Bottle(Base):
 
     @property
     def compound_name(self) -> str:
-        return self.compound.name
+        return self.compound.display_name
 
     @property
     def sub_location_name(self) -> str:

@@ -104,6 +104,7 @@ def client() -> Iterator[TestClient]:
         )
         compound = Compound(
             cims_id=500,
+            name_prefix="trans-",
             name="Test compound",
             cas_number="100-00-0",
             molecular_formula="C2H6O",
@@ -399,6 +400,10 @@ def test_reader_can_page_compounds_and_bottles(client: TestClient) -> None:
     )
     assert bottles.status_code == 200
     assert bottles.json()["items"][0]["bottle_id"] == "B500"
+    assert (
+        bottles.json()["items"][0]["compound_name"]
+        == "trans-Test compound"
+    )
     assert bottles.json()["items"][0]["created_by_user_code"] is None
     assert bottles.json()["items"][0]["location_type"] is None
     assert bottles.json()["items"][0]["department_name"] == "CIMS test"
@@ -1067,6 +1072,10 @@ def test_admin_completes_barcode_less_staged_bottle(
     assert staged.status_code == 200
     assert staged.json()["total"] == 1
     assert staged.json()["items"][0]["candidate_bottle_id"] == "TMP-2999"
+    assert (
+        staged.json()["items"][0]["compound_name"]
+        == "trans-Test compound"
+    )
 
     rejected_placeholder = client.post(
         f"/api/staged-bottles/{staging_row_id}/complete",

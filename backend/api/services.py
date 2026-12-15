@@ -605,7 +605,7 @@ def list_staged_bottles(
     offset: int,
 ) -> tuple[list[StagedBottleRead], int]:
     query = (
-        select(ImportStagingRow, Compound.name)
+        select(ImportStagingRow, Compound)
         .outerjoin(Compound, Compound.cims_id == ImportStagingRow.cims_id)
         .where(
             ImportStagingRow.record_kind == "BOTTLE",
@@ -637,7 +637,9 @@ def list_staged_bottles(
                     else None
                 ),
                 "cims_id": row[0].cims_id,
-                "compound_name": row[1],
+                "compound_name": (
+                    row[1].display_name if row[1] is not None else None
+                ),
                 "inventory_registration_id": (
                     row[0].inventory_registration_id
                 ),

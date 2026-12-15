@@ -65,7 +65,7 @@ const bottle: Bottle = {
   bottle_id: '94961',
   created_by_user_code: 'admin',
   cims_id: 321,
-  compound_name: 'Test compound',
+  compound_name: 'trans-Test compound',
   inventory_registration_id: 1,
   sub_location_id: 10,
   sub_location_name: 'A5300',
@@ -147,8 +147,13 @@ describe('BottleDetailPage discard state', () => {
       </AuthContext.Provider>,
     )
 
+    expect(
+      await screen.findByRole('heading', {
+        name: 'trans-Test compound',
+      }),
+    ).toBeInTheDocument()
     fireEvent.click(
-      await screen.findByRole('button', { name: 'Print bottle' }),
+      screen.getByRole('button', { name: 'Print bottle' }),
     )
 
     expect(api.printBottleLabel).toHaveBeenCalledWith('94961')
