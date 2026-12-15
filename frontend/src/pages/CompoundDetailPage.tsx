@@ -11,6 +11,7 @@ import { useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { api } from '../api/client'
 import { useAuth } from '../auth/context'
+import { isAdminRole } from '../auth/roles'
 import { StructureBadge } from '../components/Badges'
 import { BottleTable } from '../components/BottleTable'
 import { AddBottlePanel } from '../components/AddBottlePanel'
@@ -74,7 +75,7 @@ export function CompoundDetailPage() {
         actions={
           <>
             <StructureBadge status={compound.data.structure_status} />
-            {principal?.role === 'ADMIN' && (
+            {isAdminRole(principal?.role) && (
               <button
                 className="button button--secondary"
                 type="button"

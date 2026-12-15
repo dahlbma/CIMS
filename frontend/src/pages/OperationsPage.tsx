@@ -11,6 +11,7 @@ import { Link } from 'react-router-dom'
 import { api } from '../api/client'
 import type { LocationType, StagedBottle } from '../api/types'
 import { useAuth } from '../auth/context'
+import { isAdminRole } from '../auth/roles'
 import {
   bottleDraftToPayload,
   emptyBottleDraft,
@@ -77,7 +78,7 @@ export function OperationsPage() {
   )
   const staged = useResource(() => api.allStagedBottles(), [])
 
-  if (principal?.role !== 'ADMIN') {
+  if (!isAdminRole(principal?.role)) {
     return (
       <div className="page-stack">
         <PageHeader
@@ -127,7 +128,7 @@ export function OperationsPage() {
         throw new Error('Select a department for the registration.')
       }
       if (!compoundDraft.home_sub_location_id) {
-        throw new Error('Select a home destination.')
+        throw new Error('Select a home location.')
       }
       const bottles = bottleDrafts.map(bottleDraftToPayload)
       setIsSaving(true)
@@ -279,7 +280,7 @@ export function OperationsPage() {
               </select>
             </label>
             <label className="field">
-              <span>Home destination</span>
+              <span>Home location</span>
               <select
                 value={compoundDraft.home_sub_location_id}
                 onChange={(event) =>
@@ -290,7 +291,7 @@ export function OperationsPage() {
                 }
                 required
               >
-                <option value="">Select a home destination</option>
+                <option value="">Select a home location</option>
                 {inventoryMetadata.subLocations
                   .filter((item) => item.kind !== 'USER')
                   .map((subLocation) => (
@@ -520,7 +521,7 @@ function StagedBottleCompletion({
             </dd>
           </div>
           <div>
-            <dt>Destination</dt>
+            <dt>Location</dt>
             <dd>{destination || 'Not supplied'}</dd>
           </div>
           <div>
@@ -546,7 +547,7 @@ function StagedBottleCompletion({
             value={locationType}
             onChange={(event) => setLocationType(event.target.value)}
           >
-            <option value="">Use source / destination</option>
+            <option value="">Use source / location</option>
             {locationTypes.map((type) => (
               <option key={type.code} value={type.code}>
                 {type.display_name}

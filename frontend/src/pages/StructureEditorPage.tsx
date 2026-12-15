@@ -23,6 +23,7 @@ import type {
   StructureSearchResponse,
 } from '../api/types'
 import { useAuth } from '../auth/context'
+import { isAdminRole } from '../auth/roles'
 import { CompoundStructure } from '../components/CompoundStructure'
 import { LazyKetcherEditor } from '../components/LazyKetcherEditor'
 import { PageHeader } from '../components/PageHeader'
@@ -315,7 +316,7 @@ export function StructureEditorPage() {
               <FileCode2 size={16} />
               {isExporting ? 'Reading structure…' : 'Read structure'}
             </button>
-            {principal?.role === 'ADMIN' && selectedCompound && (
+            {isAdminRole(principal?.role) && selectedCompound && (
               <button
                 className="button button--primary"
                 type="button"

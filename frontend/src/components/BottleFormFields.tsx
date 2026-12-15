@@ -12,6 +12,10 @@ type BottleFormFieldsProps = {
   locationTypes: LocationType[]
   suppliers: Supplier[]
   prefix?: string
+  showBarcode?: boolean
+  showLocation?: boolean
+  requireLocationType?: boolean
+  disabled?: boolean
 }
 
 export function BottleFormFields({
@@ -21,6 +25,10 @@ export function BottleFormFields({
   locationTypes,
   suppliers,
   prefix = 'bottle',
+  showBarcode = true,
+  showLocation = true,
+  requireLocationType = true,
+  disabled = false,
 }: BottleFormFieldsProps) {
   const destination = subLocations.find(
     (item) => item.id === Number(draft.sub_location_id),
@@ -55,39 +63,45 @@ export function BottleFormFields({
 
   return (
     <div className="operation-form-grid">
-      <label className="field">
-        <span>Barcode</span>
-        <input
-          id={`${prefix}-barcode`}
-          value={draft.bottle_id}
-          onChange={(event) => update('bottle_id', event.target.value)}
-          maxLength={6}
-          placeholder="Scan or enter barcode"
-          title="Bottle barcodes can contain at most 6 characters"
-          required
-        />
-      </label>
-      <label className="field">
-        <span>Destination</span>
-        <select
-          id={`${prefix}-destination`}
-          value={draft.sub_location_id}
-          onChange={(event) =>
-            update('sub_location_id', event.target.value)
-          }
-          required
-        >
-          <option value="">Select a destination</option>
-          {subLocations.map((subLocation) => (
-            <option key={subLocation.id} value={subLocation.id}>
-              {subLocation.name}
-              {subLocation.scanner_label
-                ? ` — ${subLocation.scanner_label}`
-                : ''}
-            </option>
-          ))}
-        </select>
-      </label>
+      {showBarcode && (
+        <label className="field">
+          <span>Barcode</span>
+          <input
+            id={`${prefix}-barcode`}
+            value={draft.bottle_id}
+            onChange={(event) => update('bottle_id', event.target.value)}
+            maxLength={6}
+            placeholder="Scan or enter barcode"
+            title="Bottle barcodes can contain at most 6 characters"
+            required
+            disabled={disabled}
+          />
+        </label>
+      )}
+      {showLocation && (
+        <label className="field">
+          <span>Location</span>
+          <select
+            id={`${prefix}-destination`}
+            value={draft.sub_location_id}
+            onChange={(event) =>
+              update('sub_location_id', event.target.value)
+            }
+            required
+            disabled={disabled}
+          >
+            <option value="">Select a location</option>
+            {subLocations.map((subLocation) => (
+              <option key={subLocation.id} value={subLocation.id}>
+                {subLocation.name}
+                {subLocation.scanner_label
+                  ? ` — ${subLocation.scanner_label}`
+                  : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label className="field">
         <span>Location type</span>
         <select
@@ -96,13 +110,15 @@ export function BottleFormFields({
           onChange={(event) =>
             update('location_type', event.target.value)
           }
-          disabled={!draft.sub_location_id}
-          required
+          disabled={!draft.sub_location_id || disabled}
+          required={requireLocationType}
         >
           <option value="">
-            {draft.sub_location_id
-              ? 'Select a type'
-              : 'Select a destination first'}
+            {requireLocationType
+              ? draft.sub_location_id
+                ? 'Select a type'
+                : 'Select a location first'
+              : 'Keep current / no type'}
           </option>
           {compatibleTypes.map((type) => (
             <option key={type.code} value={type.code}>
@@ -123,6 +139,7 @@ export function BottleFormFields({
             update('quantity_value', event.target.value)
           }
           placeholder="Optional"
+          disabled={disabled}
         />
       </label>
       <label className="field">
@@ -134,6 +151,22 @@ export function BottleFormFields({
             update('quantity_unit', event.target.value)
           }
           placeholder="g, ml, mol…"
+          disabled={disabled}
+        />
+      </label>
+      <label className="field">
+        <span>Item count</span>
+        <input
+          id={`${prefix}-item-count`}
+          type="number"
+          min="0"
+          step="1"
+          value={draft.item_count}
+          onChange={(event) =>
+            update('item_count', event.target.value)
+          }
+          placeholder="Optional"
+          disabled={disabled}
         />
       </label>
       <label className="field">
@@ -142,6 +175,7 @@ export function BottleFormFields({
           id={`${prefix}-supplier`}
           value={draft.supplier_id}
           onChange={(event) => update('supplier_id', event.target.value)}
+          disabled={disabled}
         >
           <option value="">Not supplied</option>
           {suppliers.map((supplier) => (
@@ -153,6 +187,17 @@ export function BottleFormFields({
         </select>
       </label>
       <label className="field">
+        <span>Purchaser reference</span>
+        <input
+          id={`${prefix}-purchaser-reference`}
+          value={draft.purchaser_reference}
+          onChange={(event) =>
+            update('purchaser_reference', event.target.value)
+          }
+          disabled={disabled}
+        />
+      </label>
+      <label className="field">
         <span>Batch number</span>
         <input
           id={`${prefix}-batch`}
@@ -160,6 +205,7 @@ export function BottleFormFields({
           onChange={(event) =>
             update('batch_number', event.target.value)
           }
+          disabled={disabled}
         />
       </label>
       <label className="field">
@@ -170,6 +216,49 @@ export function BottleFormFields({
           onChange={(event) =>
             update('article_number', event.target.value)
           }
+          disabled={disabled}
+        />
+      </label>
+      <label className="field">
+        <span>Concentration</span>
+        <input
+          id={`${prefix}-concentration`}
+          value={draft.concentration}
+          onChange={(event) =>
+            update('concentration', event.target.value)
+          }
+          disabled={disabled}
+        />
+      </label>
+      <label className="field">
+        <span>Package size</span>
+        <input
+          id={`${prefix}-package-size`}
+          value={draft.package_size}
+          onChange={(event) =>
+            update('package_size', event.target.value)
+          }
+          disabled={disabled}
+        />
+      </label>
+      <label className="field">
+        <span>Package unit</span>
+        <input
+          id={`${prefix}-package-unit`}
+          value={draft.package_unit}
+          onChange={(event) =>
+            update('package_unit', event.target.value)
+          }
+          disabled={disabled}
+        />
+      </label>
+      <label className="field">
+        <span>Quality</span>
+        <input
+          id={`${prefix}-quality`}
+          value={draft.quality}
+          onChange={(event) => update('quality', event.target.value)}
+          disabled={disabled}
         />
       </label>
       <label className="field">
@@ -179,6 +268,18 @@ export function BottleFormFields({
           type="date"
           value={draft.expiry_date}
           onChange={(event) => update('expiry_date', event.target.value)}
+          disabled={disabled}
+        />
+      </label>
+      <label className="field">
+        <span>Import country</span>
+        <input
+          id={`${prefix}-import-country`}
+          value={draft.import_country}
+          onChange={(event) =>
+            update('import_country', event.target.value)
+          }
+          disabled={disabled}
         />
       </label>
       <label className="field field--span-3">
@@ -188,6 +289,7 @@ export function BottleFormFields({
           rows={2}
           value={draft.free_text}
           onChange={(event) => update('free_text', event.target.value)}
+          disabled={disabled}
         />
       </label>
     </div>

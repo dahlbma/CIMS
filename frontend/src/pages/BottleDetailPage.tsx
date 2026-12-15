@@ -138,7 +138,7 @@ export function BottleDetailPage() {
           <strong>Classification needed</strong>
           <span>
             This imported bottle has no location type. Its first move to a
-            single-type physical destination will assign that type
+            single-type physical location will assign that type
             automatically.
           </span>
         </div>
@@ -150,7 +150,7 @@ export function BottleDetailPage() {
             <strong>Storage barcode missing</strong>
             <span>
               Use Storageid <code>{item.sub_location_scanner_label}</code> as
-              the scanner label for this destination.
+              the scanner label for this location.
             </span>
           </div>
         )}
@@ -163,7 +163,7 @@ export function BottleDetailPage() {
         </article>
         <article className="summary-tile">
           <MapPin size={20} />
-          <span>Current destination</span>
+          <span>Current location</span>
           <strong>{item.sub_location_name}</strong>
           <small>{item.location_name || item.sub_location_kind}</small>
         </article>
@@ -274,7 +274,7 @@ export function BottleDetailPage() {
               <dd>{item.registration_local_name || '—'}</dd>
             </div>
             <div>
-              <dt>Destination kind</dt>
+              <dt>Location kind</dt>
               <dd>{titleCase(item.sub_location_kind)}</dd>
             </div>
             <div>

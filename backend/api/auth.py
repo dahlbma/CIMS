@@ -65,10 +65,21 @@ def require_reader(
 def require_admin(
     principal: Principal = Depends(get_principal),
 ) -> Principal:
-    if principal.role != Role.ADMIN:
+    if principal.role not in {Role.ADMIN, Role.SUPERUSER}:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Administrator role required.",
+        )
+    return principal
+
+
+def require_superuser(
+    principal: Principal = Depends(get_principal),
+) -> Principal:
+    if principal.role != Role.SUPERUSER:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Superuser role required.",
         )
     return principal
 

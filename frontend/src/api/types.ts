@@ -1,4 +1,4 @@
-export type Role = 'READER' | 'ADMIN'
+export type Role = 'READER' | 'ADMIN' | 'SUPERUSER'
 
 export type Page<T> = {
   items: T[]
@@ -110,6 +110,12 @@ export type User = {
   updated_at: string
 }
 
+export type UserCreateRequest = {
+  user_code: string
+  display_name: string
+  email?: string
+}
+
 export type SubLocation = {
   id: number
   location_id: number
@@ -217,6 +223,13 @@ export type BottleCreate = {
   expiry_date?: string | null
   free_text?: string | null
   import_country?: string | null
+}
+
+export type CloneBottleOverrides = Omit<
+  BottleCreate,
+  'bottle_id' | 'sub_location_id' | 'location_type'
+> & {
+  location_type: string | null
 }
 
 export type InventoryRegistrationCreate = {

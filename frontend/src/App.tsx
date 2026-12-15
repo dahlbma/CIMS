@@ -14,6 +14,7 @@ import { NotFoundPage } from './pages/NotFoundPage'
 import { OperationsPage } from './pages/OperationsPage'
 import { RegisterStructurePage } from './pages/RegisterStructurePage'
 import { StructureEditorPage } from './pages/StructureEditorPage'
+import { UsersPage } from './pages/UsersPage'
 
 export default function App() {
   return (
@@ -45,6 +46,7 @@ export default function App() {
               />
               <Route path="/quality" element={<DataQualityPage />} />
               <Route path="/operations" element={<OperationsPage />} />
+              <Route path="/users" element={<UsersPage />} />
               <Route
                 path="/structure-editor"
                 element={<StructureEditorPage />}

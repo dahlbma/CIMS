@@ -10,6 +10,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
 import type { MolecularWeightOrder } from '../api/types'
 import { useAuth } from '../auth/context'
+import { isAdminRole } from '../auth/roles'
 import { CompoundStructure } from '../components/CompoundStructure'
 import { PageHeader } from '../components/PageHeader'
 import { Pagination } from '../components/Pagination'
@@ -94,7 +95,7 @@ export function CompoundsPage() {
         title="Compounds"
         description="Find catalogue chemicals by CIMS ID, product name or CAS number."
         actions={
-          principal?.role === 'ADMIN' ? (
+          isAdminRole(principal?.role) ? (
             <Link
               className="button button--primary"
               to="/compounds/new"

@@ -54,6 +54,11 @@ def client() -> Iterator[TestClient]:
             display_name="Admin",
             is_active=True,
         )
+        superuser = User(
+            user_code="super",
+            display_name="CIMS Superuser",
+            is_active=True,
+        )
         department = Department(
             source_org_id=727,
             name="CIMS test",
@@ -102,6 +107,14 @@ def client() -> Iterator[TestClient]:
             user=admin,
             user_code="r-admin",
         )
+        reader_destination = SubLocation(
+            location=room_user_location,
+            name="Reader",
+            kind="USER",
+            barcode="r-reader",
+            user=reader,
+            user_code="r-reader",
+        )
         compound = Compound(
             cims_id=500,
             name_prefix="trans-",
@@ -144,6 +157,7 @@ def client() -> Iterator[TestClient]:
             [
                 reader,
                 admin,
+                superuser,
                 department,
                 room_location,
                 room_user_location,
@@ -152,6 +166,7 @@ def client() -> Iterator[TestClient]:
                 room,
                 fridge,
                 user_destination,
+                reader_destination,
                 compound,
                 structure,
                 registration,
@@ -175,19 +190,31 @@ def client() -> Iterator[TestClient]:
         "r-admin",
         Role.ADMIN,
     )
+    super_login_api_credential = ApiCredential(
+        "super-login-session-token",
+        "super",
+        Role.SUPERUSER,
+    )
     settings = ApiSettings(
         environment="test",
         log_level="DEBUG",
         api_credentials=(
             ApiCredential("reader-token", "r-reader", Role.READER),
             ApiCredential("admin-token", "r-admin", Role.ADMIN),
+            ApiCredential("super-token", "super", Role.SUPERUSER),
             login_api_credential,
+            super_login_api_credential,
         ),
         login_credentials=(
             LoginCredential(
                 username="fixture-user",
                 password="fixture-password",
                 api_credential=login_api_credential,
+            ),
+            LoginCredential(
+                username="super",
+                password="duper",
+                api_credential=super_login_api_credential,
             ),
         ),
     )
@@ -355,6 +382,17 @@ def test_username_password_login_rejects_invalid_password(
     )
 
     assert response.status_code == 401
+
+
+def test_superuser_can_log_in(client: TestClient) -> None:
+    response = client.post(
+        "/api/login",
+        json={"username": "super", "password": "duper"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["user_code"] == "super"
+    assert response.json()["role"] == "SUPERUSER"
 
 
 def test_authenticated_health_checks_database(client: TestClient) -> None:
@@ -567,6 +605,116 @@ def test_users_route_requires_admin(client: TestClient) -> None:
     )
 
     assert response.status_code == 403
+
+
+def test_superuser_can_create_and_deactivate_users(
+    client: TestClient,
+) -> None:
+    admin_headers = {"Authorization": "Bearer admin-token"}
+    super_headers = {"Authorization": "Bearer super-token"}
+    payload = {
+        "user_code": "new-user",
+        "display_name": "New User",
+        "email": "new-user@example.test",
+    }
+
+    assert (
+        client.post(
+            "/api/users",
+            headers=admin_headers,
+            json=payload,
+        ).status_code
+        == 403
+    )
+    created = client.post(
+        "/api/users",
+        headers=super_headers,
+        json=payload,
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["is_active"] is True
+    assert created.json()["display_name"] == "New User"
+    user_location = client.get(
+        "/api/sub-locations?kind=USER&user_code=new-user",
+        headers=super_headers,
+    ).json()["items"]
+    assert len(user_location) == 1
+    assert user_location[0]["barcode"] == "new-user"
+
+    duplicate = client.post(
+        "/api/users",
+        headers=super_headers,
+        json=payload,
+    )
+    assert duplicate.status_code == 409
+
+    active_users = client.get(
+        "/api/users",
+        headers=admin_headers,
+    ).json()["items"]
+    assert "new-user" in {user["user_code"] for user in active_users}
+
+    deactivated = client.patch(
+        "/api/users/new-user",
+        headers=super_headers,
+        json={"is_active": False},
+    )
+    assert deactivated.status_code == 200, deactivated.text
+    assert deactivated.json()["is_active"] is False
+
+    active_users = client.get(
+        "/api/users",
+        headers=admin_headers,
+    ).json()["items"]
+    assert "new-user" not in {
+        user["user_code"] for user in active_users
+    }
+    all_users = client.get(
+        "/api/users?include_inactive=true",
+        headers=super_headers,
+    ).json()["items"]
+    assert "new-user" in {user["user_code"] for user in all_users}
+    assert (
+        client.get(
+            "/api/users?include_inactive=true",
+            headers=admin_headers,
+        ).status_code
+        == 403
+    )
+    assert (
+        client.patch(
+            "/api/users/super",
+            headers=super_headers,
+            json={"is_active": False},
+        ).status_code
+        == 409
+    )
+
+
+def test_inactive_users_are_excluded_from_dropdown_data(
+    client: TestClient,
+) -> None:
+    super_headers = {"Authorization": "Bearer super-token"}
+    response = client.patch(
+        "/api/users/r-admin",
+        headers=super_headers,
+        json={"is_active": False},
+    )
+    assert response.status_code == 200, response.text
+
+    users = client.get(
+        "/api/users",
+        headers=super_headers,
+    ).json()["items"]
+    destinations = client.get(
+        "/api/sub-locations?kind=USER",
+        headers=super_headers,
+    ).json()["items"]
+
+    assert "r-admin" not in {user["user_code"] for user in users}
+    assert "r-admin" not in {
+        destination["user_code"] for destination in destinations
+    }
 
 
 def test_admin_moves_and_classifies_bottle_atomically(
@@ -924,7 +1072,7 @@ def test_admin_creates_bottle_copy_with_selected_registrar(
     missing_registrar = client.post(
         "/api/bottles/B500/copy",
         headers=headers,
-        json={"new_bottle_id": new_bottle_id},
+        json={},
     )
     assert missing_registrar.status_code == 422
 
@@ -932,17 +1080,25 @@ def test_admin_creates_bottle_copy_with_selected_registrar(
         "/api/bottles/B500/copy",
         headers=headers,
         json={
-            "new_bottle_id": new_bottle_id,
             "registered_by_user_code": "not-a-user",
         },
     )
     assert invalid_registrar.status_code == 409
 
+    location_override = client.post(
+        "/api/bottles/B500/copy",
+        headers=headers,
+        json={
+            "registered_by_user_code": "r-reader",
+            "sub_location_id": source.json()["sub_location_id"],
+        },
+    )
+    assert location_override.status_code == 422
+
     copied = client.post(
         "/api/bottles/B500/copy",
         headers=headers,
         json={
-            "new_bottle_id": new_bottle_id,
             "registered_by_user_code": "r-reader",
         },
     )
@@ -950,12 +1106,15 @@ def test_admin_creates_bottle_copy_with_selected_registrar(
     assert copied.status_code == 201, copied.text
     source_bottle = source.json()
     new_bottle = copied.json()["bottle"]
+    registrar_location = client.get(
+        "/api/sub-locations?kind=USER&user_code=r-reader",
+        headers=headers,
+    ).json()["items"][0]
     assert new_bottle["bottle_id"] == new_bottle_id
     assert new_bottle["bottle_id"] != source_bottle["bottle_id"]
     for field in (
         "cims_id",
         "inventory_registration_id",
-        "sub_location_id",
         "location_type",
         "quantity_value",
         "quantity_unit",
@@ -976,7 +1135,10 @@ def test_admin_creates_bottle_copy_with_selected_registrar(
         "import_country",
     ):
         assert new_bottle[field] == source_bottle[field]
-    assert new_bottle["status"] == "AVAILABLE"
+    assert new_bottle["sub_location_id"] == registrar_location["id"]
+    assert new_bottle["sub_location_kind"] == "USER"
+    assert new_bottle["user_code"] == "r-reader"
+    assert new_bottle["status"] == "CHECKED_OUT"
     assert new_bottle["created_by_user_code"] == "r-reader"
     assert new_bottle["discarded_at"] is None
     assert new_bottle["discard_reason"] is None
@@ -984,9 +1146,135 @@ def test_admin_creates_bottle_copy_with_selected_registrar(
     assert copied.json()["event"]["event_type"] == "REGISTERED"
     assert copied.json()["event"]["actor_user_code"] == "r-reader"
     assert copied.json()["event"]["actor_user_display_name"] == "Reader"
-    assert copied.json()["event"]["note"] == (
-        "Bottle created from bottle B500."
+    assert (
+        copied.json()["event"]["to_sub_location_id"]
+        == registrar_location["id"]
     )
+    assert copied.json()["event"]["note"] == (
+        "Bottle created from bottle B500 and assigned to Reader."
+    )
+    fridge = next(
+        item
+        for item in client.get(
+            "/api/sub-locations?kind=STORAGE",
+            headers=headers,
+        ).json()["items"]
+        if item["name"] == "Chemistry fridge"
+    )
+    checked_in = client.post(
+        f"/api/bottles/{new_bottle['bottle_id']}/checkin",
+        headers=headers,
+        json={
+            "destination_id": fridge["id"],
+            "requested_location_type": "FRIDGE",
+        },
+    )
+    assert checked_in.status_code == 200, checked_in.text
+    assert checked_in.json()["to_sub_location_id"] == fridge["id"]
+    assert checked_in.json()["new_location_type"] == "FRIDGE"
+    checked_in_bottle = client.get(
+        f"/api/bottles/{new_bottle['bottle_id']}",
+        headers=headers,
+    ).json()
+    assert checked_in_bottle["sub_location_id"] == fridge["id"]
+    assert checked_in_bottle["status"] == "AVAILABLE"
+    assert checked_in_bottle["location_type"] == "FRIDGE"
+
+
+def test_admin_can_edit_copied_bottle_values(
+    client: TestClient,
+) -> None:
+    headers = {"Authorization": "Bearer admin-token"}
+    registrar_location = client.get(
+        "/api/sub-locations?kind=USER&user_code=r-reader",
+        headers=headers,
+    ).json()["items"][0]
+
+    response = client.post(
+        "/api/bottles/B500/copy",
+        headers=headers,
+        json={
+            "registered_by_user_code": "r-reader",
+            "location_type": "FRIDGE",
+            "quantity_value": "25",
+            "quantity_unit": "ml",
+            "item_count": 3,
+            "purchaser_reference": "PO-999",
+            "article_number": "ART-999",
+            "concentration": "2 M",
+            "package_size": "25",
+            "package_unit": "ml",
+            "quality": "HPLC",
+            "batch_number": "LOT-99",
+            "expiry_date": "2027-06-30",
+            "free_text": "Use promptly.",
+            "import_country": "Germany",
+        },
+    )
+
+    assert response.status_code == 201, response.text
+    bottle = response.json()["bottle"]
+    assert bottle["bottle_id"].startswith("B")
+    assert len(bottle["bottle_id"]) == 6
+    first_copy_id = bottle["bottle_id"]
+    assert bottle["sub_location_id"] == registrar_location["id"]
+    assert bottle["status"] == "CHECKED_OUT"
+    assert bottle["location_type"] == "FRIDGE"
+    assert bottle["quantity_value"] == "25"
+    assert bottle["quantity_unit"] == "ml"
+    assert bottle["item_count"] == 3
+    assert bottle["purchaser_reference"] == "PO-999"
+    assert bottle["article_number"] == "ART-999"
+    assert bottle["concentration"] == "2 M"
+    assert bottle["package_size"] == "25"
+    assert bottle["package_unit"] == "ml"
+    assert bottle["quality"] == "HPLC"
+    assert bottle["batch_number"] == "LOT-99"
+    assert bottle["expiry_raw"] == "2027-06-30"
+    assert bottle["expiry_date"] == "2027-06-30"
+    assert bottle["free_text"] == "Use promptly."
+    assert bottle["import_country"] == "Germany"
+
+    cleared = client.post(
+        f"/api/bottles/{first_copy_id}/copy",
+        headers=headers,
+        json={
+            "registered_by_user_code": "r-reader",
+            "location_type": "FRIDGE",
+            "quantity_value": None,
+            "quantity_unit": None,
+            "item_count": None,
+            "supplier_id": None,
+            "purchaser_reference": None,
+            "article_number": None,
+            "concentration": None,
+            "package_size": None,
+            "package_unit": None,
+            "quality": None,
+            "batch_number": None,
+            "expiry_date": None,
+            "free_text": None,
+            "import_country": None,
+        },
+    )
+
+    assert cleared.status_code == 201, cleared.text
+    cleared_bottle = cleared.json()["bottle"]
+    assert cleared_bottle["quantity_value"] is None
+    assert cleared_bottle["quantity_unit"] is None
+    assert cleared_bottle["item_count"] is None
+    assert cleared_bottle["supplier_id"] is None
+    assert cleared_bottle["purchaser_reference"] is None
+    assert cleared_bottle["article_number"] is None
+    assert cleared_bottle["concentration"] is None
+    assert cleared_bottle["package_size"] is None
+    assert cleared_bottle["package_unit"] is None
+    assert cleared_bottle["quality"] is None
+    assert cleared_bottle["batch_number"] is None
+    assert cleared_bottle["expiry_raw"] is None
+    assert cleared_bottle["expiry_date"] is None
+    assert cleared_bottle["free_text"] is None
+    assert cleared_bottle["import_country"] is None
 
 
 def test_reader_cannot_run_inventory_operations(client: TestClient) -> None:

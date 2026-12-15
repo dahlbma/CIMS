@@ -1005,6 +1005,28 @@ select:focus {
   text-align: center;
 }
 
+.user-admin-card {
+  overflow: hidden;
+}
+
+.user-admin-form {
+  display: grid;
+  grid-template-columns: minmax(140px, 0.6fr) minmax(220px, 1fr) minmax(220px, 1fr) auto;
+  align-items: end;
+  gap: 15px;
+  padding: 20px 24px 24px;
+}
+
+.user-admin-form__submit {
+  min-width: 116px;
+}
+
+.user-table th:last-child,
+.user-table td:last-child {
+  width: 160px;
+  text-align: right;
+}
+
 .structure-preview {
   display: inline-flex;
   align-items: center;
@@ -1202,6 +1224,35 @@ select:focus {
   color: #175e76;
   font-weight: 750;
   letter-spacing: 0.02em;
+}
+
+.copy-bottle-context {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid #cfe3df;
+  border-radius: 10px;
+  background: #f4faf8;
+}
+
+.copy-bottle-context > div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.copy-bottle-context span {
+  color: var(--muted);
+  font-size: calc(10px + var(--font-size-bump));
+}
+
+.copy-bottle-context strong {
+  overflow: hidden;
+  color: #254b4c;
+  font-size: calc(12px + var(--font-size-bump));
+  text-overflow: ellipsis;
 }
 
 .field-help {
@@ -2309,6 +2360,14 @@ textarea:focus {
     grid-template-columns: 1fr 1fr;
   }
 
+  .user-admin-form {
+    grid-template-columns: 1fr;
+  }
+
+  .user-admin-form__submit {
+    width: 100%;
+  }
+
   .location-tree__row {
     grid-template-columns: 20px 34px minmax(0, 1fr);
     padding-inline: 12px;
@@ -2349,6 +2408,7 @@ textarea:focus {
     margin-left: 0;
   }
 
+  .copy-bottle-context,
   .operation-form-grid,
   .bottle-operation-grid,
   .staged-row__form,

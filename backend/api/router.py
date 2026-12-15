@@ -9,7 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from backend.config import ApiSettings
+from backend.config import ApiSettings, Role
 from backend.inventory import BottleMoveError
 from backend.labels import LabelPrintError
 
@@ -19,6 +19,7 @@ from .auth import (
     get_principal,
     require_admin,
     require_reader,
+    require_superuser,
 )
 from .dependencies import get_session
 from .schemas import (
@@ -56,7 +57,9 @@ from .schemas import (
     StructureSearchRequest,
     StructureSearchResponse,
     SubLocationRead,
+    UserCreateRequest,
     UserRead,
+    UserStatusUpdateRequest,
 )
 from .services import (
     InventoryOperationError,
@@ -64,10 +67,12 @@ from .services import (
     ResourceNotFoundError,
     StructureAlreadyRegisteredError,
     StructureOperationError,
+    UserOperationError,
     add_compound_bottles,
     adjust_inventory_bottle_quantity,
     change_inventory_bottle_location_type,
     complete_staged_bottle,
+    create_user,
     clone_inventory_bottle,
     discard_inventory_bottle,
     get_bottle,
@@ -93,6 +98,7 @@ from .services import (
     restore_inventory_bottle,
     save_compound_structure,
     search_compound_structures,
+    set_user_active,
 )
 
 
@@ -909,17 +915,71 @@ def data_quality(
 
 @router.get("/users", response_model=Page[UserRead])
 def users(
+    include_inactive: bool = False,
     limit: Limit = 100,
     offset: Offset = 0,
     session: Session = Depends(get_session),
-    _: Principal = Depends(require_admin),
+    principal: Principal = Depends(require_admin),
 ) -> Page[UserRead]:
+    if include_inactive and principal.role != Role.SUPERUSER:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Superuser role required.",
+        )
     items, total = list_users(
         session,
+        include_inactive=include_inactive,
         limit=limit,
         offset=offset,
     )
     return Page(items=items, total=total, limit=limit, offset=offset)
+
+
+@router.post(
+    "/users",
+    response_model=UserRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def add_user(
+    request: UserCreateRequest,
+    session: Session = Depends(get_session),
+    _: Principal = Depends(require_superuser),
+) -> UserRead:
+    try:
+        return create_user(session, request=request)
+    except UserOperationError as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+
+
+@router.patch("/users/{user_code}", response_model=UserRead)
+def update_user_status(
+    user_code: str,
+    request: UserStatusUpdateRequest,
+    session: Session = Depends(get_session),
+    principal: Principal = Depends(require_superuser),
+) -> UserRead:
+    try:
+        return set_user_active(
+            session,
+            user_code=user_code,
+            is_active=request.is_active,
+            actor_user_code=principal.user_code,
+        )
+    except ResourceNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except UserOperationError as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
 
 
 def _not_found_to_404(function, session: Session, *args):

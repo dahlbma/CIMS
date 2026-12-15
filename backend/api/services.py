@@ -77,6 +77,7 @@ from .schemas import (
     StructureSearchResultRead,
     SupplierRead,
     SubLocationRead,
+    UserCreateRequest,
     UserRead,
 )
 
@@ -94,6 +95,10 @@ class StructureOperationError(RuntimeError):
 
 
 class LabelOperationError(RuntimeError):
+    pass
+
+
+class UserOperationError(RuntimeError):
     pass
 
 
@@ -965,10 +970,13 @@ def list_location_types(session: Session) -> list[LocationTypeRead]:
 def list_users(
     session: Session,
     *,
+    include_inactive: bool = False,
     limit: int,
     offset: int,
 ) -> tuple[list[UserRead], int]:
-    query = select(User).where(User.is_active.is_(True))
+    query = select(User)
+    if not include_inactive:
+        query = query.where(User.is_active.is_(True))
     total = _count(session, query)
     rows = session.scalars(
         query.order_by(User.display_name, User.user_code)
@@ -976,6 +984,89 @@ def list_users(
         .offset(offset)
     ).all()
     return [UserRead.model_validate(row) for row in rows], total
+
+
+def create_user(
+    session: Session,
+    *,
+    request: UserCreateRequest,
+) -> UserRead:
+    user_code = request.user_code.strip()
+    display_name = request.display_name.strip()
+    email = request.email.strip() if request.email else None
+    if not display_name:
+        raise UserOperationError("Display name is required.")
+    if session.get(User, user_code) is not None:
+        raise UserOperationError(
+            f"User {user_code!r} already exists."
+        )
+    user_hubs = session.scalars(
+        select(Location.id).where(
+            Location.kind == "USER_HUB",
+            Location.is_active.is_(True),
+        )
+    ).all()
+    if len(user_hubs) != 1:
+        raise UserOperationError(
+            "A single active user hub is required to add a CIMS user."
+        )
+    user = User(
+        user_code=user_code,
+        display_name=display_name,
+        email=email,
+        is_active=True,
+    )
+    session.add(user)
+    session.add(
+        SubLocation(
+            location_id=int(user_hubs[0]),
+            name=display_name,
+            kind="USER",
+            barcode=user_code,
+            user=user,
+            user_code=user_code,
+            is_active=True,
+        )
+    )
+    try:
+        session.flush()
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        raise UserOperationError(
+            f"User {user_code!r} could not be created."
+        ) from exc
+    return UserRead.model_validate(user)
+
+
+def set_user_active(
+    session: Session,
+    *,
+    user_code: str,
+    is_active: bool,
+    actor_user_code: str,
+) -> UserRead:
+    user = session.scalars(
+        select(User)
+        .where(User.user_code == user_code)
+        .with_for_update()
+    ).first()
+    if user is None:
+        raise ResourceNotFoundError(f"User {user_code!r} was not found.")
+    if user_code == actor_user_code and not is_active:
+        raise UserOperationError(
+            "The signed-in superuser cannot deactivate their own account."
+        )
+    user.is_active = is_active
+    try:
+        session.flush()
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        raise UserOperationError(
+            f"User {user_code!r} could not be updated."
+        ) from exc
+    return UserRead.model_validate(user)
 
 
 def get_bottle_filter_options(
@@ -1235,36 +1326,91 @@ def clone_inventory_bottle(
         raise InventoryOperationError(
             "Cannot create a bottle for a discarded inventory registration."
         )
+    supplied_fields = request.model_fields_set
+    registrar_location = session.scalars(
+        select(SubLocation)
+        .where(
+            SubLocation.kind == "USER",
+            SubLocation.user_code == registered_by.user_code,
+            SubLocation.is_active.is_(True),
+        )
+        .with_for_update()
+    ).one_or_none()
+    if registrar_location is None:
+        raise InventoryOperationError(
+            f"User {registered_by.user_code!r} has no active personal "
+            "location."
+        )
+    final_sub_location_id = registrar_location.id
     destination, accepted_types = _lock_sub_location(
-        session, source.sub_location_id
+        session, final_sub_location_id
     )
-    if source.location_type is not None:
-        _require_active_location_type(session, source.location_type)
+    final_location_type = (
+        request.location_type
+        if "location_type" in supplied_fields
+        else source.location_type
+    )
+    if final_location_type is not None:
+        _require_active_location_type(session, final_location_type)
         if (
             destination.kind != "USER"
-            and source.location_type not in accepted_types
+            and final_location_type not in accepted_types
         ):
             raise InventoryOperationError(
                 f"Sub-location {destination.id} no longer accepts "
-                f"location_type {source.location_type!r}."
+                f"location_type {final_location_type!r}."
             )
-    if source.supplier_id is not None:
+    final_quantity_value = (
+        request.quantity_value
+        if "quantity_value" in supplied_fields
+        else source.quantity_value
+    )
+    final_quantity_unit = (
+        request.quantity_unit
+        if "quantity_unit" in supplied_fields
+        else source.quantity_unit
+    )
+    if (final_quantity_value is None) != (final_quantity_unit is None):
+        raise InventoryOperationError(
+            "Quantity and unit must be supplied together."
+        )
+    final_supplier_id = (
+        request.supplier_id
+        if "supplier_id" in supplied_fields
+        else source.supplier_id
+    )
+    if final_supplier_id is not None:
         supplier = session.scalars(
             select(Supplier).where(
-                Supplier.id == source.supplier_id,
+                Supplier.id == final_supplier_id,
                 Supplier.is_active.is_(True),
             )
         ).first()
         if supplier is None:
             raise InventoryOperationError(
-                f"Supplier {source.supplier_id} does not exist or is inactive."
+                f"Supplier {final_supplier_id} does not exist or is inactive."
             )
-
-    new_bottle_id = (
-        _validate_new_barcode(request.new_bottle_id)
-        if request.new_bottle_id is not None
-        else _generate_bottle_id(session)
+    normalized_quantity_unchanged = (
+        final_quantity_value == source.quantity_value
+        and final_quantity_unit == source.quantity_unit
     )
+    final_expiry_date = (
+        request.expiry_date
+        if "expiry_date" in supplied_fields
+        else source.expiry_date
+    )
+    if "expiry_raw" in supplied_fields:
+        final_expiry_raw = request.expiry_raw
+    elif final_expiry_date != source.expiry_date:
+        final_expiry_raw = (
+            final_expiry_date.isoformat()
+            if final_expiry_date is not None
+            else None
+        )
+    else:
+        final_expiry_raw = source.expiry_raw
+
+    new_bottle_id = _generate_bottle_id(session)
     _validate_barcode_available(session, new_bottle_id)
     status = (
         "CHECKED_OUT" if destination.kind == "USER" else "AVAILABLE"
@@ -1274,24 +1420,72 @@ def clone_inventory_bottle(
         cims_id=source.cims_id,
         inventory_registration_id=source.inventory_registration_id,
         sub_location_id=destination.id,
-        location_type=source.location_type,
-        quantity_value=source.quantity_value,
-        quantity_unit=source.quantity_unit,
-        normalized_quantity_value=source.normalized_quantity_value,
-        normalized_quantity_unit=source.normalized_quantity_unit,
-        item_count=source.item_count,
-        supplier_id=source.supplier_id,
-        purchaser_reference=source.purchaser_reference,
-        article_number=source.article_number,
-        concentration=source.concentration,
-        package_size=source.package_size,
-        package_unit=source.package_unit,
-        quality=source.quality,
-        batch_number=source.batch_number,
-        expiry_raw=source.expiry_raw,
-        expiry_date=source.expiry_date,
-        free_text=source.free_text,
-        import_country=source.import_country,
+        location_type=final_location_type,
+        quantity_value=final_quantity_value,
+        quantity_unit=final_quantity_unit,
+        normalized_quantity_value=(
+            source.normalized_quantity_value
+            if normalized_quantity_unchanged
+            else None
+        ),
+        normalized_quantity_unit=(
+            source.normalized_quantity_unit
+            if normalized_quantity_unchanged
+            else None
+        ),
+        item_count=(
+            request.item_count
+            if "item_count" in supplied_fields
+            else source.item_count
+        ),
+        supplier_id=final_supplier_id,
+        purchaser_reference=(
+            request.purchaser_reference
+            if "purchaser_reference" in supplied_fields
+            else source.purchaser_reference
+        ),
+        article_number=(
+            request.article_number
+            if "article_number" in supplied_fields
+            else source.article_number
+        ),
+        concentration=(
+            request.concentration
+            if "concentration" in supplied_fields
+            else source.concentration
+        ),
+        package_size=(
+            request.package_size
+            if "package_size" in supplied_fields
+            else source.package_size
+        ),
+        package_unit=(
+            request.package_unit
+            if "package_unit" in supplied_fields
+            else source.package_unit
+        ),
+        quality=(
+            request.quality
+            if "quality" in supplied_fields
+            else source.quality
+        ),
+        batch_number=(
+            request.batch_number
+            if "batch_number" in supplied_fields
+            else source.batch_number
+        ),
+        expiry_raw=final_expiry_raw,
+        expiry_date=final_expiry_date,
+        free_text=(
+            request.free_text
+            if "free_text" in supplied_fields
+            else source.free_text
+        ),
+        import_country=(
+            request.import_country
+            if "import_country" in supplied_fields
+            else source.import_country
+        ),
         status=status,
         is_placeholder_id=False,
         source_record_type="MANUAL",
@@ -1304,8 +1498,11 @@ def clone_inventory_bottle(
         actor_user_code=registered_by.user_code,
         to_sub_location_id=destination.id,
         new_status=status,
-        new_location_type=source.location_type,
-        note=f"Bottle created from bottle {source.bottle_id}.",
+        new_location_type=final_location_type,
+        note=(
+            f"Bottle created from bottle {source.bottle_id} and assigned "
+            f"to {registered_by.display_name}."
+        ),
     )
     session.add(event)
     _flush_mutation(session)
@@ -1619,7 +1816,7 @@ def change_inventory_bottle_location_type(
         and new_location_type not in accepted_types
     ):
         raise InventoryOperationError(
-            "The current physical destination does not accept the new "
+            "The current physical location does not accept the new "
             "location_type."
         )
     previous_location_type = bottle.location_type
@@ -1877,7 +2074,7 @@ def _lock_sub_location(
         is None
     ):
         raise InventoryOperationError(
-            "The destination user does not exist or is inactive."
+            "The location user does not exist or is inactive."
         )
     return sub_location, _lock_accepted_types(session, sub_location_id)
 
@@ -2005,7 +2202,7 @@ def _staged_destination(
     }
     if not required_user_fields.issubset(user_values):
         raise InventoryOperationError(
-            "The staging row is missing destination source fields."
+            "The staging row is missing location source fields."
         )
     user_code = user_code_for_row(user_values)
     if user_code:
@@ -2039,7 +2236,7 @@ def _staged_destination(
             destination_id = None
     if destination_id is None:
         raise InventoryOperationError(
-            "The staging row source destination no longer exists."
+            "The staging row source location no longer exists."
         )
     destination, _ = _lock_sub_location(session, int(destination_id))
     return destination
@@ -2068,7 +2265,7 @@ def _staged_location_type(
             and location_type not in accepted_types
         ):
             raise InventoryOperationError(
-                f"The source destination does not accept "
+                f"The source location does not accept "
                 f"location_type {location_type!r}."
             )
         return location_type

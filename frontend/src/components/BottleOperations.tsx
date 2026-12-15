@@ -12,6 +12,7 @@ import { Link } from 'react-router-dom'
 import { api } from '../api/client'
 import type { Bottle, BottleMutation } from '../api/types'
 import { useAuth } from '../auth/context'
+import { isAdminRole } from '../auth/roles'
 import { useResource } from '../hooks/useResource'
 import { ErrorState, LoadingState } from './States'
 
@@ -25,7 +26,7 @@ export function BottleOperations({
   onChanged,
 }: BottleOperationsProps) {
   const { principal } = useAuth()
-  const isAdmin = principal?.role === 'ADMIN'
+  const isAdmin = isAdminRole(principal?.role)
   const metadata = useResource(
     async () => {
       const [destinations, locationTypes, users] = await Promise.all([
@@ -116,12 +117,12 @@ export function BottleOperations({
   async function submitMove(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!selectedDestination) {
-      setError('Select a destination.')
+      setError('Select a location.')
       return
     }
     if (needsMoveType && !moveLocationType) {
       setError(
-        'Select the explicit location type for this physical destination.',
+        'Select the explicit location type for this physical location.',
       )
       return
     }
@@ -267,7 +268,7 @@ export function BottleOperations({
             <h3>Move / check-out / check-in</h3>
           </div>
           <label className="field">
-            <span>Destination</span>
+            <span>Location</span>
             <select
               value={destinationId}
               onChange={(event) => {
@@ -276,7 +277,7 @@ export function BottleOperations({
               }}
               required
             >
-              <option value="">Select a destination</option>
+              <option value="">Select a location</option>
               {metadata.data.destinations
                 .filter(
                   (destination) =>
@@ -306,7 +307,7 @@ export function BottleOperations({
                 <option value="">
                   {moveTypeChoices.length
                     ? 'Select a location type'
-                    : 'Destination accepts no known type'}
+                    : 'Location accepts no known type'}
                 </option>
                 {moveTypeChoices.map((code) => {
                   const type = metadata.data?.locationTypes.find(
@@ -323,7 +324,7 @@ export function BottleOperations({
           )}
           <p className="operation-panel__note">
             Checkout keeps an unclassified bottle NULL; check-in or a physical
-            move validates the destination type again on the server.
+            move validates the location type again on the server.
           </p>
           <button
             className="button button--primary button--wide"

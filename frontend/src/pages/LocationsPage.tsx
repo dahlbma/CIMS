@@ -119,7 +119,7 @@ export function LocationsPage() {
       <PageHeader
         eyebrow="Physical hierarchy"
         title="Locations"
-        description="Explore rooms and user destinations, then expand a sub-location to inspect its live bottles."
+        description="Explore rooms and user locations, then expand a sub-location to inspect its live bottles."
         actions={
           <span className="page-count">
             {hierarchy.data.locations.length.toLocaleString()} locations

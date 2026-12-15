@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom'
 import { api } from '../api/client'
 import type { Compound } from '../api/types'
 import { useAuth } from '../auth/context'
+import { isAdminRole } from '../auth/roles'
 import { LazyKetcherEditor } from '../components/LazyKetcherEditor'
 import { PageHeader } from '../components/PageHeader'
 import { ErrorState } from '../components/States'
@@ -46,7 +47,7 @@ export function RegisterStructurePage() {
     setError(message)
   }, [])
 
-  if (principal?.role !== 'ADMIN') {
+  if (!isAdminRole(principal?.role)) {
     return (
       <ErrorState
         error={

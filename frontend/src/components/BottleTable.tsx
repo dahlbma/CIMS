@@ -22,7 +22,7 @@ export function BottleTable({
             {showCompound && <th>Compound</th>}
             <th>Type</th>
             <th>Quantity</th>
-            {showDestination && <th>Current destination</th>}
+            {showDestination && <th>Current location</th>}
             <th>Status</th>
             <th>Expiry</th>
             <th aria-label="Open bottle" />

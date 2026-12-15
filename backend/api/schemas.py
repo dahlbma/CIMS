@@ -29,7 +29,7 @@ class HealthResponse(ApiModel):
 
 class PrincipalResponse(ApiModel):
     user_code: str
-    role: Literal["READER", "ADMIN"]
+    role: Literal["READER", "ADMIN", "SUPERUSER"]
 
 
 class LoginRequest(ApiModel):
@@ -41,7 +41,7 @@ class LoginResponse(ApiModel):
     access_token: str
     token_type: Literal["bearer"] = "bearer"
     user_code: str
-    role: Literal["READER", "ADMIN"]
+    role: Literal["READER", "ADMIN", "SUPERUSER"]
 
 
 class LabelPrintResponse(ApiModel):
@@ -164,6 +164,20 @@ class UserRead(ApiModel):
     updated_at: datetime
 
 
+class UserCreateRequest(ApiModel):
+    user_code: str = Field(
+        min_length=1,
+        max_length=32,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$",
+    )
+    display_name: str = Field(min_length=1, max_length=160)
+    email: str | None = Field(default=None, max_length=255)
+
+
+class UserStatusUpdateRequest(ApiModel):
+    is_active: bool
+
+
 class InventoryRegistrationCreate(ApiModel):
     department_id: int = Field(gt=0)
     home_sub_location_id: int = Field(gt=0)
@@ -255,12 +269,23 @@ class AddBottlesRequest(ApiModel):
 
 
 class CloneBottleRequest(ApiModel):
-    new_bottle_id: str | None = Field(
-        default=None,
-        min_length=1,
-        max_length=6,
-    )
     registered_by_user_code: str = Field(min_length=1, max_length=32)
+    location_type: str | None = Field(default=None, max_length=48)
+    quantity_value: Decimal | None = Field(default=None, ge=0)
+    quantity_unit: str | None = Field(default=None, max_length=20)
+    item_count: int | None = Field(default=None, ge=0)
+    supplier_id: int | None = Field(default=None, gt=0)
+    purchaser_reference: str | None = Field(default=None, max_length=255)
+    article_number: str | None = Field(default=None, max_length=255)
+    concentration: str | None = Field(default=None, max_length=255)
+    package_size: str | None = Field(default=None, max_length=128)
+    package_unit: str | None = Field(default=None, max_length=32)
+    quality: str | None = Field(default=None, max_length=255)
+    batch_number: str | None = Field(default=None, max_length=255)
+    expiry_raw: str | None = Field(default=None, max_length=80)
+    expiry_date: date | None = None
+    free_text: str | None = Field(default=None, max_length=20_000)
+    import_country: str | None = Field(default=None, max_length=128)
 
 
 class CloneBottlePreview(ApiModel):

@@ -33,7 +33,7 @@ def test_invalid_api_role_is_configuration_error(monkeypatch) -> None:
     monkeypatch.setenv("CIMS_API_KEY", "secret")
     monkeypatch.setenv("CIMS_API_ROLE", "OWNER")
 
-    with pytest.raises(SettingsError, match="READER or ADMIN"):
+    with pytest.raises(SettingsError, match="READER, ADMIN or SUPERUSER"):
         ApiSettings.from_environment()
 
 
@@ -65,3 +65,21 @@ def test_reads_label_printer_configuration(monkeypatch) -> None:
 
     assert settings.label_printer == "Lab-ZD421"
     assert settings.cups_server is None
+
+
+def test_reads_superuser_login_configuration(monkeypatch) -> None:
+    monkeypatch.delenv("CIMS_LOGIN_USER", raising=False)
+    monkeypatch.delenv("CIMS_LOGIN_PASSWORD", raising=False)
+    monkeypatch.setenv("CIMS_SUPERUSER_USER", "super")
+    monkeypatch.setenv("CIMS_SUPERUSER_PASSWORD", "duper")
+    monkeypatch.setenv("CIMS_SUPERUSER_USER_CODE", "super")
+
+    settings = ApiSettings.from_environment()
+
+    login = next(
+        credential
+        for credential in settings.login_credentials
+        if credential.username == "super"
+    )
+    assert login.api_credential.role == Role.SUPERUSER
+    assert login.api_credential.user_code == "super"

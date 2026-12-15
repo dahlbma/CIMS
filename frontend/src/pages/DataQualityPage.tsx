@@ -42,7 +42,7 @@ export function DataQualityPage() {
     {
       label: 'Storage barcode gaps',
       value: summary.no_storage_barcode,
-      description: 'Storageid is used as the scanner label for these destinations.',
+      description: 'Storageid is used as the scanner label for these locations.',
       icon: ScanLine,
       tone: 'violet',
     },

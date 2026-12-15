@@ -40,7 +40,7 @@ def resolve_move_location_type(
         if requested_location_type is not None and current_location_type is None:
             raise BottleMoveError(
                 "Checkout to a user cannot classify an unclassified bottle; "
-                "classify it at a compatible physical destination first."
+                "classify it at a compatible physical location first."
             )
         if (
             requested_location_type is not None
@@ -53,7 +53,7 @@ def resolve_move_location_type(
         return current_location_type, False
 
     if destination_kind not in {"ROOM", "STORAGE"}:
-        raise BottleMoveError(f"Unsupported destination kind: {destination_kind}.")
+        raise BottleMoveError(f"Unsupported location kind: {destination_kind}.")
 
     accepted = frozenset(accepted_location_types)
     if current_location_type is None:
@@ -61,14 +61,14 @@ def resolve_move_location_type(
             if requested_location_type not in accepted:
                 raise BottleMoveError(
                     "The requested location_type is not accepted by this "
-                    "physical destination."
+                    "physical location."
                 )
             return requested_location_type, True
         if len(accepted) == 1:
             return next(iter(accepted)), True
         raise BottleMoveError(
             "An unclassified bottle requires an explicit location_type when "
-            "the physical destination accepts zero or multiple types."
+            "the physical location accepts zero or multiple types."
         )
 
     if requested_location_type is not None and (
@@ -80,7 +80,7 @@ def resolve_move_location_type(
     if current_location_type not in accepted:
         raise BottleMoveError(
             "The bottle location_type is not accepted by this physical "
-            "destination."
+            "location."
         )
     return current_location_type, False
 
@@ -151,19 +151,19 @@ def move_bottle(
         is None
     ):
         raise BottleMoveError(
-            "The destination user does not exist or is inactive."
+            "The location user does not exist or is inactive."
         )
     if (
         required_destination_kind == "USER"
         and destination_kind != "USER"
     ):
-        raise BottleMoveError("Checkout requires a USER destination.")
+        raise BottleMoveError("Checkout requires a USER location.")
     if (
         required_destination_kind == "PHYSICAL"
         and destination_kind == "USER"
     ):
         raise BottleMoveError(
-            "Check-in requires a ROOM or STORAGE destination."
+            "Check-in requires a ROOM or STORAGE location."
         )
     if requested_location_type is not None:
         requested_type_exists = connection.execute(
@@ -221,7 +221,7 @@ def move_bottle(
         )
     )
     note = (
-        "Assigned location_type from the destination's single accepted type."
+        "Assigned location_type from the location's single accepted type."
         if assigned and requested_location_type is None
         else (
             "Assigned the explicitly requested location_type during move."

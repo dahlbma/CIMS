@@ -30,4 +30,29 @@ describe('AppShell navigation', () => {
       'All bottles',
     ])
   })
+
+  it('shows user management and admin navigation to a superuser', () => {
+    renderRoute(
+      <AuthContext.Provider
+        value={{
+          principal: { user_code: 'super', role: 'SUPERUSER' },
+          isCheckingSession: false,
+          signIn: vi.fn(),
+          signOut: vi.fn(),
+        }}
+      >
+        <AppShell />
+      </AuthContext.Provider>,
+      '/users',
+    )
+
+    const navigation = within(screen.getByRole('navigation'))
+    expect(
+      navigation.getByRole('link', { name: 'Operations' }),
+    ).toBeInTheDocument()
+    expect(
+      navigation.getByRole('link', { name: 'User management' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Superuser')).toBeInTheDocument()
+  })
 })

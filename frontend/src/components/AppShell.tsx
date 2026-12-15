@@ -7,9 +7,14 @@ import {
   PackagePlus,
   PackageSearch,
   ShieldCheck,
+  UsersRound,
 } from 'lucide-react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { useAuth } from '../auth/context'
+import {
+  isAdminRole,
+  isSuperuserRole,
+} from '../auth/roles'
 
 const navItems = [
   {
@@ -43,6 +48,12 @@ const navItems = [
     adminOnly: true,
   },
   {
+    to: '/users',
+    label: 'User management',
+    icon: UsersRound,
+    superuserOnly: true,
+  },
+  {
     to: '/quality',
     label: 'Data quality',
     icon: ShieldCheck,
@@ -69,7 +80,13 @@ export function AppShell() {
         <div className="sidebar__section-label">Inventory</div>
         <nav className="sidebar__nav">
           {navItems
-            .filter((item) => !item.adminOnly || principal?.role === 'ADMIN')
+            .filter(
+              (item) =>
+                (!item.adminOnly && !item.superuserOnly) ||
+                (item.adminOnly && isAdminRole(principal?.role)) ||
+                (item.superuserOnly &&
+                  isSuperuserRole(principal?.role)),
+            )
             .map(({ to, label, icon: Icon }) => (
               <NavLink
                 key={to}
@@ -91,7 +108,13 @@ export function AppShell() {
             </div>
             <div className="principal-card__text">
               <strong>{principal?.user_code}</strong>
-              <span>{principal?.role === 'ADMIN' ? 'Administrator' : 'Reader'}</span>
+              <span>
+                {principal?.role === 'SUPERUSER'
+                  ? 'Superuser'
+                  : isAdminRole(principal?.role)
+                    ? 'Administrator'
+                    : 'Reader'}
+              </span>
             </div>
           </div>
           <button className="sign-out-button" onClick={signOut}>

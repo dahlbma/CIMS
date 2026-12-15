@@ -108,13 +108,13 @@ describe('OperationsPage', () => {
     fireEvent.change(screen.getByLabelText('Department'), {
       target: { value: '7' },
     })
-    fireEvent.change(screen.getByLabelText('Home destination'), {
+    fireEvent.change(screen.getByLabelText('Home location'), {
       target: { value: '11' },
     })
     fireEvent.change(screen.getByLabelText('Barcode'), {
       target: { value: 'B90001' },
     })
-    fireEvent.change(screen.getByLabelText('Destination'), {
+    fireEvent.change(screen.getByLabelText('Location'), {
       target: { value: '12' },
     })
     fireEvent.change(screen.getByLabelText('Location type'), {

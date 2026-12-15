@@ -192,7 +192,7 @@ describe('BottleOperations', () => {
     )
 
     await screen.findByRole('heading', { name: 'Inventory operations' })
-    fireEvent.change(screen.getByLabelText('Destination'), {
+    fireEvent.change(screen.getByLabelText('Location'), {
       target: { value: '22' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Save placement' }))

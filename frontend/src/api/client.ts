@@ -7,6 +7,7 @@ import type {
   BottleMoveResult,
   BottleMutation,
   Compound,
+  CloneBottleOverrides,
   DataQuality,
   InventoryRegistration,
   LabelPrintResponse,
@@ -24,6 +25,7 @@ import type {
   StagedBottle,
   SubLocation,
   User,
+  UserCreateRequest,
 } from './types'
 
 const TOKEN_KEY = 'cims.api-token'
@@ -340,16 +342,16 @@ export const api = {
 
   cloneBottle(
     bottleId: string,
-    newBottleId: string,
     registeredByUserCode: string,
+    overrides?: CloneBottleOverrides,
   ) {
     return request<BottleMutation>(
       `/bottles/${encodeURIComponent(bottleId)}/copy`,
       {
         method: 'POST',
         body: JSON.stringify({
-          new_bottle_id: newBottleId,
           registered_by_user_code: registeredByUserCode,
+          ...overrides,
         }),
       },
     )
@@ -467,12 +469,36 @@ export const api = {
     return request<LocationType[]>('/location-types')
   },
 
-  users(limit = 200, offset = 0) {
-    return request<Page<User>>(withPage('/users', limit, offset))
+  users(limit = 200, offset = 0, includeInactive = false) {
+    return request<Page<User>>(
+      withPage('/users', limit, offset, {
+        include_inactive: includeInactive || undefined,
+      }),
+    )
   },
 
   allUsers() {
     return getAllPages((limit, offset) => this.users(limit, offset))
+  },
+
+  allManagedUsers() {
+    return getAllPages((limit, offset) =>
+      this.users(limit, offset, true),
+    )
+  },
+
+  createUser(payload: UserCreateRequest) {
+    return request<User>('/users', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  setUserActive(userCode: string, isActive: boolean) {
+    return request<User>(`/users/${encodeURIComponent(userCode)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ is_active: isActive }),
+    })
   },
 
   bottleFilterOptions() {

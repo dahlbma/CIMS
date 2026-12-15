@@ -15,6 +15,7 @@ class SettingsError(RuntimeError):
 class Role(StrEnum):
     READER = "READER"
     ADMIN = "ADMIN"
+    SUPERUSER = "SUPERUSER"
 
 
 @dataclass(frozen=True)
@@ -78,7 +79,7 @@ class ApiSettings:
                 )
             except ValueError as exc:
                 raise SettingsError(
-                    "CIMS_API_ROLE must be READER or ADMIN."
+                    "CIMS_API_ROLE must be READER, ADMIN or SUPERUSER."
                 ) from exc
             credentials.append(
                 ApiCredential(
@@ -104,7 +105,7 @@ class ApiSettings:
                 )
             except ValueError as exc:
                 raise SettingsError(
-                    "CIMS_LOGIN_ROLE must be READER or ADMIN."
+                    "CIMS_LOGIN_ROLE must be READER, ADMIN or SUPERUSER."
                 ) from exc
             login_api_credential = ApiCredential(
                 token=secrets.token_urlsafe(32),
@@ -119,6 +120,43 @@ class ApiSettings:
                     username=login_username,
                     password=login_password,
                     api_credential=login_api_credential,
+                )
+            )
+
+        super_username = os.environ.get("CIMS_SUPERUSER_USER")
+        super_password = os.environ.get("CIMS_SUPERUSER_PASSWORD")
+        if bool(super_username) != bool(super_password):
+            raise SettingsError(
+                "CIMS_SUPERUSER_USER and CIMS_SUPERUSER_PASSWORD must be "
+                "set together."
+            )
+        if super_username and super_password:
+            super_user_code = os.environ.get(
+                "CIMS_SUPERUSER_USER_CODE",
+                super_username,
+            ).strip()
+            if not super_user_code:
+                raise SettingsError(
+                    "CIMS_SUPERUSER_USER_CODE must not be blank."
+                )
+            if any(
+                credential.username == super_username
+                for credential in login_credentials
+            ):
+                raise SettingsError(
+                    "The CIMS superuser login username must be unique."
+                )
+            super_api_credential = ApiCredential(
+                token=secrets.token_urlsafe(32),
+                user_code=super_user_code,
+                role=Role.SUPERUSER,
+            )
+            credentials.append(super_api_credential)
+            login_credentials.append(
+                LoginCredential(
+                    username=super_username,
+                    password=super_password,
+                    api_credential=super_api_credential,
                 )
             )
 
@@ -162,7 +200,7 @@ def _credential_from_mapping(value: dict[str, object]) -> ApiCredential:
     except (KeyError, ValueError) as exc:
         raise SettingsError(
             "Each CIMS_API_KEYS credential requires token, user_code and "
-            "role (READER or ADMIN)."
+            "role (READER, ADMIN or SUPERUSER)."
         ) from exc
     if not token or not user_code:
         raise SettingsError(

@@ -14,6 +14,9 @@ vi.mock('../api/client', async (importOriginal) => {
       ...original.api,
       bottle: vi.fn(),
       allUsers: vi.fn(),
+      allSubLocations: vi.fn(),
+      bottleFilterOptions: vi.fn(),
+      locationTypes: vi.fn(),
       previewBottleClone: vi.fn(),
       cloneBottle: vi.fn(),
     },
@@ -84,6 +87,58 @@ describe('CreateBottlePage', () => {
         updated_at: '2026-01-01T00:00:00',
       },
     ])
+    vi.mocked(api.allSubLocations).mockResolvedValue([
+      {
+        id: 12,
+        location_id: 2,
+        name: 'Chemistry fridge',
+        kind: 'STORAGE',
+        source_storage_id: 8685,
+        source_room_id: null,
+        barcode: 'SL-12',
+        user_code: null,
+        scanner_label: 'SL-12',
+        accepted_location_types: ['FRIDGE'],
+        is_active: true,
+      },
+      {
+        id: 13,
+        location_id: 2,
+        name: 'Alternate fridge',
+        kind: 'STORAGE',
+        source_storage_id: 8686,
+        source_room_id: null,
+        barcode: 'SL-13',
+        user_code: null,
+        scanner_label: 'SL-13',
+        accepted_location_types: ['FRIDGE'],
+        is_active: true,
+      },
+    ])
+    vi.mocked(api.bottleFilterOptions).mockResolvedValue({
+      departments: [],
+      suppliers: [
+        {
+          id: 5,
+          source_supplier_id: 100,
+          name: 'Supplier AB',
+        },
+        {
+          id: 6,
+          source_supplier_id: 101,
+          name: 'Supplier CD',
+        },
+      ],
+      units: ['ml'],
+    })
+    vi.mocked(api.locationTypes).mockResolvedValue([
+      {
+        code: 'FRIDGE',
+        display_name: 'Fridge',
+        source_label_sv: 'Kyl',
+        is_active: true,
+      },
+    ])
     vi.mocked(api.cloneBottle).mockResolvedValue({
       bottle: {
         ...sourceBottle,
@@ -108,7 +163,7 @@ describe('CreateBottlePage', () => {
     })
   })
 
-  it('opens with copied fields and creates after registrar selection', async () => {
+  it('prefills editable fields and submits changed bottle values', async () => {
     render(
       <AuthContext.Provider
         value={{
@@ -135,20 +190,31 @@ describe('CreateBottlePage', () => {
     expect(screen.getByLabelText('New bottle ID')).toHaveValue(
       'B78754',
     )
-    expect(screen.getByLabelText('Source bottle ID')).toHaveValue('B-100')
-    expect(screen.getByLabelText('Destination')).toHaveValue(
-      'Chemistry fridge',
+    expect(screen.getByLabelText('New bottle ID')).toHaveAttribute(
+      'readonly',
     )
-    expect(screen.getByLabelText('Quantity')).toHaveValue('250')
+    expect(screen.getByText('Source compound')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Location')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Quantity')).toHaveValue(250)
     expect(screen.getByLabelText('Unit')).toHaveValue('ml')
-    expect(screen.getByLabelText('Supplier')).toHaveValue('Supplier AB')
+    expect(screen.getByLabelText('Supplier')).toHaveValue('5')
     expect(screen.getByLabelText('Batch number')).toHaveValue('LOT-7')
     expect(screen.getByLabelText('Notes')).toHaveValue(
       'Keep tightly closed.',
     )
-    expect(screen.getByLabelText('Source bottle ID')).toHaveAttribute(
+    expect(screen.getByLabelText('Quantity')).not.toHaveAttribute(
       'readonly',
     )
+
+    fireEvent.change(screen.getByLabelText('Quantity'), {
+      target: { value: '500' },
+    })
+    fireEvent.change(screen.getByLabelText('Supplier'), {
+      target: { value: '6' },
+    })
+    fireEvent.change(screen.getByLabelText('Notes'), {
+      target: { value: 'Updated handling note.' },
+    })
 
     fireEvent.submit(
       screen.getByRole('button', { name: 'Create new bottle' }).closest(
@@ -170,9 +236,20 @@ describe('CreateBottlePage', () => {
     await waitFor(() =>
       expect(api.cloneBottle).toHaveBeenCalledWith(
         'B-100',
-        'B78754',
         'r-reader',
+        expect.objectContaining({
+          location_type: 'FRIDGE',
+          quantity_value: '500',
+          quantity_unit: 'ml',
+          supplier_id: 6,
+          free_text: 'Updated handling note.',
+        }),
       ),
+    )
+    expect(
+      vi.mocked(api.cloneBottle).mock.calls[0][2],
+    ).not.toHaveProperty(
+      'sub_location_id',
     )
     expect(
       await screen.findByRole('link', { name: 'Open B78754' }),

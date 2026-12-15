@@ -2,155 +2,81 @@ import { ArrowLeft, CheckCircle2, CopyPlus } from 'lucide-react'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api } from '../api/client'
-import type { Bottle, BottleMutation } from '../api/types'
+import type {
+  Bottle,
+  BottleFilterOptions,
+  BottleMutation,
+  LocationType,
+  SubLocation,
+  User,
+} from '../api/types'
 import { useAuth } from '../auth/context'
+import { isAdminRole } from '../auth/roles'
+import { BottleFormFields } from '../components/BottleFormFields'
 import { PageHeader } from '../components/PageHeader'
 import { ErrorState, LoadingState } from '../components/States'
 import { useResource } from '../hooks/useResource'
-import { formatDate } from '../utils/format'
+import {
+  bottleDraftToCloneOverrides,
+  type BottleDraft,
+} from '../utils/bottleDraft'
 
-function CopiedField({
-  label,
-  value,
-  wide = false,
-  multiline = false,
+type CreateBottleMetadata = {
+  bottle: Bottle
+  newBottleId: string
+  users: User[]
+  options: BottleFilterOptions
+  locationTypes: LocationType[]
+  subLocations: SubLocation[]
+}
+
+function bottleToDraft(
+  bottle: Bottle,
+  newBottleId: string,
+): BottleDraft {
+  return {
+    bottle_id: newBottleId,
+    sub_location_id: String(bottle.sub_location_id),
+    location_type: bottle.location_type ?? '',
+    quantity_value: bottle.quantity_value ?? '',
+    quantity_unit: bottle.quantity_unit ?? '',
+    item_count:
+      bottle.item_count === null ? '' : String(bottle.item_count),
+    supplier_id:
+      bottle.supplier_id === null ? '' : String(bottle.supplier_id),
+    purchaser_reference: bottle.purchaser_reference ?? '',
+    article_number: bottle.article_number ?? '',
+    concentration: bottle.concentration ?? '',
+    package_size: bottle.package_size ?? '',
+    package_unit: bottle.package_unit ?? '',
+    quality: bottle.quality ?? '',
+    batch_number: bottle.batch_number ?? '',
+    expiry_date: bottle.expiry_date ?? '',
+    free_text: bottle.free_text ?? '',
+    import_country: bottle.import_country ?? '',
+  }
+}
+
+function CreateBottleForm({
+  metadata,
 }: {
-  label: string
-  value: string | number | null
-  wide?: boolean
-  multiline?: boolean
+  metadata: CreateBottleMetadata
 }) {
-  const displayValue =
-    value === null || value === '' ? '—' : String(value)
-  return (
-    <label className={`field ${wide ? 'field--span-3' : ''}`}>
-      <span>{label}</span>
-      {multiline ? (
-        <textarea value={displayValue} readOnly rows={3} />
-      ) : (
-        <input value={displayValue} readOnly />
-      )}
-    </label>
-  )
-}
-
-function BottleFields({ bottle }: { bottle: Bottle }) {
-  return (
-    <div className="operation-form-grid">
-      <CopiedField label="Source bottle ID" value={bottle.bottle_id} />
-      <CopiedField label="Compound" value={bottle.compound_name} />
-      <CopiedField label="CIMS ID" value={bottle.cims_id} />
-      <CopiedField
-        label="Inventory registration"
-        value={bottle.inventory_registration_id}
-      />
-      <CopiedField
-        label="Registration name"
-        value={bottle.registration_local_name}
-      />
-      <CopiedField label="Destination" value={bottle.sub_location_name} />
-      <CopiedField
-        label="Location type"
-        value={bottle.location_type}
-      />
-      <CopiedField label="Quantity" value={bottle.quantity_value} />
-      <CopiedField label="Unit" value={bottle.quantity_unit} />
-      <CopiedField
-        label="Normalized quantity"
-        value={bottle.normalized_quantity_value}
-      />
-      <CopiedField
-        label="Normalized unit"
-        value={bottle.normalized_quantity_unit}
-      />
-      <CopiedField label="Item count" value={bottle.item_count} />
-      <CopiedField label="Supplier" value={bottle.supplier_name} />
-      <CopiedField
-        label="Purchaser reference"
-        value={bottle.purchaser_reference}
-      />
-      <CopiedField
-        label="Article number"
-        value={bottle.article_number}
-      />
-      <CopiedField label="Concentration" value={bottle.concentration} />
-      <CopiedField label="Package size" value={bottle.package_size} />
-      <CopiedField label="Package unit" value={bottle.package_unit} />
-      <CopiedField label="Quality" value={bottle.quality} />
-      <CopiedField label="Batch number" value={bottle.batch_number} />
-      <CopiedField
-        label="Expiry date"
-        value={bottle.expiry_date ? formatDate(bottle.expiry_date) : null}
-      />
-      <CopiedField
-        label="Original expiry value"
-        value={bottle.expiry_raw}
-      />
-      <CopiedField
-        label="Import country"
-        value={bottle.import_country}
-      />
-      <CopiedField
-        label="Notes"
-        value={bottle.free_text}
-        wide
-        multiline
-      />
-    </div>
-  )
-}
-
-export function CreateBottlePage() {
-  const bottleId = decodeURIComponent(
-    useParams<{ bottleId: string }>().bottleId ?? '',
-  )
-  const { principal } = useAuth()
-  const isAdmin = principal?.role === 'ADMIN'
-  const metadata = useResource<{
-    bottle: Bottle
-    newBottleId: string
-    users: Awaited<ReturnType<typeof api.allUsers>>
-  } | null>(
-    async () => {
-      if (!isAdmin || !bottleId) return null
-      const [bottle, preview, users] = await Promise.all([
-        api.bottle(bottleId),
-        api.previewBottleClone(bottleId),
-        api.allUsers(),
-      ])
-      return {
-        bottle,
-        newBottleId: preview.new_bottle_id,
-        users,
-      }
-    },
-    [bottleId, isAdmin],
+  const {
+    bottle,
+    newBottleId,
+    users,
+    options,
+    locationTypes,
+    subLocations,
+  } = metadata
+  const [draft, setDraft] = useState<BottleDraft>(() =>
+    bottleToDraft(bottle, newBottleId),
   )
   const [registeredBy, setRegisteredBy] = useState('')
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [created, setCreated] = useState<BottleMutation | null>(null)
-
-  if (!isAdmin) {
-    return (
-      <ErrorState
-        error={new Error('Administrator role required to create bottles.')}
-      />
-    )
-  }
-  if (!bottleId) {
-    return <ErrorState error={new Error('The bottle ID is missing.')} />
-  }
-  if (metadata.isLoading) {
-    return <LoadingState label="Loading bottle details…" />
-  }
-  if (metadata.error) {
-    return (
-      <ErrorState error={metadata.error} onRetry={metadata.reload} />
-    )
-  }
-  if (!metadata.data) return null
-  const { bottle, newBottleId, users } = metadata.data
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -161,11 +87,12 @@ export function CreateBottlePage() {
     setError(null)
     setIsSaving(true)
     try {
+      const overrides = bottleDraftToCloneOverrides(draft)
       setCreated(
         await api.cloneBottle(
           bottle.bottle_id,
-          newBottleId,
           registeredBy,
+          overrides,
         ),
       )
     } catch (caught) {
@@ -208,7 +135,7 @@ export function CreateBottlePage() {
       <PageHeader
         eyebrow={`Copy from bottle ${bottle.bottle_id}`}
         title="Create new bottle"
-        description="Review the copied details, select who registers the bottle, and confirm creation."
+        description="Review and edit the copied details, select who registers the bottle, and confirm creation."
       />
 
       <section className="card operation-card">
@@ -222,27 +149,53 @@ export function CreateBottlePage() {
           </div>
         </div>
         <form className="operation-form" onSubmit={submit}>
-          <div className="notice notice--info">
-            <strong>New bottle ID</strong>
-            <code className="new-bottle-id">{newBottleId}</code>
+          <div className="copy-bottle-context">
+            <div>
+              <span>Compound</span>
+              <strong>{bottle.compound_name}</strong>
+            </div>
+            <div>
+              <span>CIMS ID</span>
+              <strong className="mono">{bottle.cims_id}</strong>
+            </div>
+            <div>
+              <span>Inventory registration</span>
+              <strong>
+                {bottle.registration_local_name ||
+                  `Registration ${bottle.inventory_registration_id}`}
+              </strong>
+            </div>
           </div>
           <label className="field">
             <span>New bottle ID</span>
             <input
               className="mono new-bottle-id-input"
               value={newBottleId}
-              readOnly
               aria-label="New bottle ID"
               aria-describedby="new-bottle-id-note"
+              readOnly
             />
             <small id="new-bottle-id-note" className="field-help">
-              This ID is checked again when the bottle is created.
+              Generated by CIMS. Final availability is checked when the
+              bottle is created.
             </small>
           </label>
-          <BottleFields bottle={bottle} />
+          <BottleFormFields
+            draft={draft}
+            onChange={setDraft}
+            subLocations={subLocations}
+            locationTypes={locationTypes}
+            suppliers={options.suppliers}
+            prefix="copy-bottle"
+            showBarcode={false}
+            showLocation={false}
+            requireLocationType={false}
+            disabled={isSaving || Boolean(created)}
+          />
           <label className="field">
             <span>Registered by</span>
             <select
+              aria-label="Registered by"
               value={registeredBy}
               onChange={(event) => setRegisteredBy(event.target.value)}
               required
@@ -259,6 +212,10 @@ export function CreateBottlePage() {
                 </option>
               ))}
             </select>
+            <small className="field-help">
+              The new bottle is initially checked out to this user's
+              personal CIMS location.
+            </small>
           </label>
           {error && <div className="form-error">{error}</div>}
           {outcome}
@@ -279,5 +236,69 @@ export function CreateBottlePage() {
         </form>
       </section>
     </div>
+  )
+}
+
+export function CreateBottlePage() {
+  const bottleId = decodeURIComponent(
+    useParams<{ bottleId: string }>().bottleId ?? '',
+  )
+  const { principal } = useAuth()
+  const isAdmin = isAdminRole(principal?.role)
+  const metadata = useResource<CreateBottleMetadata | null>(
+    async () => {
+      if (!isAdmin || !bottleId) return null
+      const [
+        bottle,
+        preview,
+        users,
+        options,
+        locationTypes,
+        subLocations,
+      ] = await Promise.all([
+        api.bottle(bottleId),
+        api.previewBottleClone(bottleId),
+        api.allUsers(),
+        api.bottleFilterOptions(),
+        api.locationTypes(),
+        api.allSubLocations(),
+      ])
+      return {
+        bottle,
+        newBottleId: preview.new_bottle_id,
+        users,
+        options,
+        locationTypes,
+        subLocations,
+      }
+    },
+    [bottleId, isAdmin],
+  )
+
+  if (!isAdmin) {
+    return (
+      <ErrorState
+        error={new Error('Administrator role required to create bottles.')}
+      />
+    )
+  }
+  if (!bottleId) {
+    return <ErrorState error={new Error('The bottle ID is missing.')} />
+  }
+  if (metadata.isLoading) {
+    return <LoadingState label="Loading bottle details…" />
+  }
+  if (metadata.error) {
+    return (
+      <ErrorState error={metadata.error} onRetry={metadata.reload} />
+    )
+  }
+  if (!metadata.data) return null
+
+  return (
+    <CreateBottleForm
+      key={`${metadata.data.bottle.bottle_id}-${metadata.data.newBottleId}`}
+      metadata={metadata.data}
+    />
   )
 }
