@@ -1,6 +1,6 @@
 import { Filter, RotateCcw, Search, SlidersHorizontal } from 'lucide-react'
 import { useMemo, useState, type FormEvent } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
 import type { BottleFilters, BottleStatus } from '../api/types'
 import { BottleTable } from '../components/BottleTable'
@@ -35,6 +35,53 @@ const emptyDraft = (): DraftFilters => ({
   unclassified: false,
 })
 
+const bottleStatuses: BottleStatus[] = [
+  'AVAILABLE',
+  'CHECKED_OUT',
+  'DISCARDED',
+  'MISSING',
+]
+
+function draftFromSearchParams(params: URLSearchParams): DraftFilters {
+  return {
+    bottle_id: params.get('bottle_id') ?? '',
+    cims_id: params.get('cims_id') ?? '',
+    location_id: params.get('location_id') ?? '',
+    sub_location_id: params.get('sub_location_id') ?? '',
+    user_code: params.get('user_code') ?? '',
+    status:
+      bottleStatuses.find((status) => status === params.get('status')) ??
+      '',
+    location_type: params.get('location_type') ?? '',
+    supplier_id: params.get('supplier_id') ?? '',
+    unclassified: params.get('unclassified') === 'true',
+  }
+}
+
+function draftToSearchParams(draft: DraftFilters): URLSearchParams {
+  const params = new URLSearchParams()
+  const values = {
+    bottle_id: draft.bottle_id.trim(),
+    cims_id: draft.cims_id.trim(),
+    location_id: draft.location_id,
+    sub_location_id: draft.sub_location_id,
+    user_code: draft.user_code,
+    status: draft.status,
+    location_type: draft.location_type,
+    supplier_id: draft.supplier_id,
+  }
+  for (const [name, value] of Object.entries(values)) {
+    if (value) params.set(name, value)
+  }
+  if (draft.unclassified) params.set('unclassified', 'true')
+  return params
+}
+
+function offsetFromSearchParams(params: URLSearchParams): number {
+  const value = Number(params.get('offset') ?? 0)
+  return Number.isInteger(value) && value >= 0 ? value : 0
+}
+
 function draftToFilters(draft: DraftFilters): BottleFilters {
   const number = (value: string) => (value ? Number(value) : undefined)
   return {
@@ -51,16 +98,29 @@ function draftToFilters(draft: DraftFilters): BottleFilters {
 }
 
 export function BottlesPage() {
-  const [params] = useSearchParams()
-  const initialUnclassified = params.get('unclassified') === 'true'
-  const [draft, setDraft] = useState<DraftFilters>(() => ({
-    ...emptyDraft(),
-    unclassified: initialUnclassified,
-  }))
-  const [applied, setApplied] = useState<BottleFilters>(() =>
-    initialUnclassified ? { unclassified: true } : {},
+  const location = useLocation()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const serializedSearchParams = searchParams.toString()
+  const appliedDraft = useMemo(
+    () =>
+      draftFromSearchParams(
+        new URLSearchParams(serializedSearchParams),
+      ),
+    [serializedSearchParams],
   )
-  const [offset, setOffset] = useState(0)
+  const applied = useMemo(
+    () => draftToFilters(appliedDraft),
+    [appliedDraft],
+  )
+  const offset = offsetFromSearchParams(searchParams)
+  const [draftState, setDraftState] = useState(() => ({
+    search: serializedSearchParams,
+    value: appliedDraft,
+  }))
+  const draft =
+    draftState.search === serializedSearchParams
+      ? draftState.value
+      : appliedDraft
 
   const metadata = useResource(
     async () => {
@@ -102,26 +162,35 @@ export function BottlesPage() {
     key: Key,
     value: DraftFilters[Key],
   ) {
-    setDraft((current) => {
-      const next = { ...current, [key]: value }
+    setDraftState((current) => {
+      const currentDraft =
+        current.search === serializedSearchParams
+          ? current.value
+          : appliedDraft
+      const next = { ...currentDraft, [key]: value }
       if (key === 'location_id') next.sub_location_id = ''
       if (key === 'location_type' && value) next.unclassified = false
       if (key === 'unclassified' && value) next.location_type = ''
-      return next
+      return { search: serializedSearchParams, value: next }
     })
   }
 
   function submitFilters(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    setOffset(0)
-    setApplied(draftToFilters(draft))
+    setSearchParams(draftToSearchParams(draft))
   }
 
   function clearFilters() {
     const clear = emptyDraft()
-    setDraft(clear)
-    setApplied({})
-    setOffset(0)
+    setDraftState({ search: '', value: clear })
+    setSearchParams(new URLSearchParams())
+  }
+
+  function changeOffset(nextOffset: number) {
+    const next = new URLSearchParams(searchParams)
+    if (nextOffset > 0) next.set('offset', String(nextOffset))
+    else next.delete('offset')
+    setSearchParams(next)
   }
 
   return (
@@ -239,7 +308,11 @@ export function BottlesPage() {
                 update('status', event.target.value as BottleStatus | '')
               }
             >
-              <option value="">All statuses</option>
+              <option value="">
+                {draft.bottle_id.trim()
+                  ? 'All statuses'
+                  : 'Active statuses'}
+              </option>
               <option value="AVAILABLE">Available</option>
               <option value="CHECKED_OUT">Checked out</option>
               <option value="DISCARDED">Discarded</option>
@@ -310,12 +383,15 @@ export function BottlesPage() {
           <ErrorState error={bottles.error} onRetry={bottles.reload} />
         ) : bottles.data?.items.length ? (
           <>
-            <BottleTable bottles={bottles.data.items} />
+            <BottleTable
+              bottles={bottles.data.items}
+              bottlesListUrl={`${location.pathname}${location.search}`}
+            />
             <Pagination
               total={bottles.data.total}
               limit={bottles.data.limit}
               offset={bottles.data.offset}
-              onChange={setOffset}
+              onChange={changeOffset}
             />
           </>
         ) : (

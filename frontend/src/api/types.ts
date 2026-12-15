@@ -67,6 +67,7 @@ export type StructureSearchResult = Compound & {
 
 export type StructureSearchRequest = {
   source_smiles: string
+  source_molfile?: string
   mode: StructureSearchMode
   threshold: number
   limit: number
@@ -76,6 +77,7 @@ export type StructureSearchRequest = {
 export type StructureSearchResponse = Page<StructureSearchResult> & {
   mode: StructureSearchMode
   query_canonical_smiles: string
+  query_smarts?: string | null
   threshold: number
 }
 

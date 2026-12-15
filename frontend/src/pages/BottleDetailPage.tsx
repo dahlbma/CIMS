@@ -8,7 +8,7 @@ import {
   Printer,
 } from 'lucide-react'
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams } from 'react-router-dom'
 import { api } from '../api/client'
 import type { BottleMutation } from '../api/types'
 import { StatusBadge, TypeBadge } from '../components/Badges'
@@ -24,9 +24,13 @@ import {
 } from '../utils/format'
 
 export function BottleDetailPage() {
+  const location = useLocation()
   const bottleId = decodeURIComponent(
     useParams<{ bottleId: string }>().bottleId ?? '',
   )
+  const bottlesListUrl = (
+    location.state as { bottlesListUrl?: unknown } | null
+  )?.bottlesListUrl
   const bottle = useResource(() => api.bottle(bottleId), [bottleId])
   const events = useResource(
     () => api.bottleEvents(bottleId, 100, 0),
@@ -84,7 +88,16 @@ export function BottleDetailPage() {
 
   return (
     <div className="page-stack">
-      <Link className="back-link" to="/bottles">
+      <Link
+        className="back-link"
+        to={
+          typeof bottlesListUrl === 'string' &&
+          (bottlesListUrl === '/bottles' ||
+            bottlesListUrl.startsWith('/bottles?'))
+            ? bottlesListUrl
+            : '/bottles'
+        }
+      >
         <ArrowLeft size={16} />
         All bottles
       </Link>

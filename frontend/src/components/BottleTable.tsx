@@ -8,10 +8,12 @@ export function BottleTable({
   bottles,
   showCompound = true,
   showDestination = true,
+  bottlesListUrl,
 }: {
   bottles: Bottle[]
   showCompound?: boolean
   showDestination?: boolean
+  bottlesListUrl?: string
 }) {
   return (
     <div className="table-scroll">
@@ -35,6 +37,7 @@ export function BottleTable({
                 <Link
                   className="primary-cell-link"
                   to={`/bottles/${encodeURIComponent(bottle.bottle_id)}`}
+                  state={bottlesListUrl ? { bottlesListUrl } : undefined}
                 >
                   {bottle.bottle_id}
                 </Link>
@@ -80,6 +83,7 @@ export function BottleTable({
                 <Link
                   className="table-action"
                   to={`/bottles/${encodeURIComponent(bottle.bottle_id)}`}
+                  state={bottlesListUrl ? { bottlesListUrl } : undefined}
                   aria-label={`Open bottle ${bottle.bottle_id}`}
                 >
                   <ExternalLink size={16} />

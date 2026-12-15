@@ -103,6 +103,7 @@ class RegisterCompoundStructureRequest(ApiModel):
 
 class StructureSearchRequest(ApiModel):
     source_smiles: str = Field(min_length=1, max_length=20_000)
+    source_molfile: str | None = Field(default=None, max_length=100_000)
     mode: Literal["EXACT", "SUBSTRUCTURE", "SIMILARITY"] = "SUBSTRUCTURE"
     threshold: float = Field(default=0.7, ge=0, le=1)
     limit: int = Field(default=50, ge=1, le=200)
@@ -116,6 +117,7 @@ class StructureSearchResultRead(CompoundRead):
 class StructureSearchResponse(Page[StructureSearchResultRead]):
     mode: Literal["EXACT", "SUBSTRUCTURE", "SIMILARITY"]
     query_canonical_smiles: str
+    query_smarts: str | None = None
     threshold: float
 
 

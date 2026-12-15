@@ -13,6 +13,8 @@ from backend.chemistry.render import render_structure_svg
 from backend.chemistry.search import (
     StructureSearchCandidate,
     StructureSearchError,
+    canonicalize_substructure_query,
+    molfile_to_substructure_query,
     search_structures,
 )
 from backend.chemistry.source import (
@@ -413,8 +415,20 @@ def search_compound_structures(
         for row in records
     ]
     try:
+        query_smarts = (
+            (
+                molfile_to_substructure_query(request.source_molfile)
+                if request.source_molfile
+                else canonicalize_substructure_query(
+                    parsed.canonical_smiles
+                )
+            )
+            if request.mode == "SUBSTRUCTURE"
+            else None
+        )
         matches, total = search_structures(
             parsed_query=parsed,
+            query_smarts=query_smarts,
             mode=request.mode,
             candidates=candidates,
             threshold=request.threshold,
@@ -449,6 +463,7 @@ def search_compound_structures(
         offset=request.offset,
         mode=request.mode,
         query_canonical_smiles=parsed.canonical_smiles,
+        query_smarts=query_smarts,
         threshold=request.threshold,
     )
 
@@ -727,6 +742,8 @@ def list_bottles(
         query = query.where(Bottle.location_type.is_not(None))
     if status_filter is not None:
         query = query.where(Bottle.status == status_filter)
+    elif bottle_id is None or not bottle_id.strip():
+        query = query.where(Bottle.status != "DISCARDED")
     if supplier_id is not None:
         query = query.where(Bottle.supplier_id == supplier_id)
     if unit is not None:

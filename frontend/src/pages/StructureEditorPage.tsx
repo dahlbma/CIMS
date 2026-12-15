@@ -35,6 +35,7 @@ const SEARCH_PAGE_SIZE = 25
 
 type StructureSearchHistorySnapshot = {
   query: string
+  molfile?: string
   mode: StructureSearchMode
   threshold: string
   offset: number
@@ -59,14 +60,18 @@ export function StructureEditorPage() {
     cimsId !== null &&
     (!Number.isInteger(numericCimsId) || (numericCimsId ?? 0) <= 0)
   const restoredQuery =
-    restoredSearch?.result.query_canonical_smiles ??
     restoredSearch?.query ??
+    restoredSearch?.result.query_canonical_smiles ??
     ''
   const [compoundInput, setCompoundInput] = useState(cimsId ?? '')
   const [ketcher, setKetcher] = useState<Ketcher | null>(null)
   const [editorError, setEditorError] = useState<string | null>(null)
   const [smiles, setSmiles] = useState(restoredQuery)
-  const [restoredInitialStructure] = useState(restoredQuery || null)
+  const [restoredInitialStructure] = useState(
+    restoredSearch?.molfile ??
+      restoredSearch?.result.query_smarts ??
+      (restoredQuery || null),
+  )
   const [molfile, setMolfile] = useState('')
   const [isExporting, setIsExporting] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
@@ -84,6 +89,9 @@ export function StructureEditorPage() {
     )
   const [searchQuery, setSearchQuery] = useState(
     restoredSearch?.query ?? '',
+  )
+  const [searchMolfile, setSearchMolfile] = useState(
+    restoredSearch?.molfile ?? '',
   )
   const [searchOffset, setSearchOffset] = useState(
     restoredSearch?.offset ?? 0,
@@ -228,10 +236,18 @@ export function StructureEditorPage() {
   async function runStructureSearch(
     offset = 0,
     existingQuery?: string,
+    existingMolfile?: string,
   ) {
     let query = existingQuery
+    let queryMolfile = existingMolfile
     if (!query) {
-      query = (await readCurrentSmiles()) ?? undefined
+      if (searchMode === 'SUBSTRUCTURE') {
+        const current = await exportStructure()
+        query = current?.smiles
+        queryMolfile = current?.molfile
+      } else {
+        query = (await readCurrentSmiles()) ?? undefined
+      }
     }
     if (!query?.trim()) {
       setEditorError('Draw or load a structure before searching.')
@@ -243,16 +259,21 @@ export function StructureEditorPage() {
     try {
       const result = await api.searchStructures({
         source_smiles: query,
+        ...(searchMode === 'SUBSTRUCTURE' && queryMolfile
+          ? { source_molfile: queryMolfile }
+          : {}),
         mode: searchMode,
         threshold: Number(similarityThreshold),
         limit: SEARCH_PAGE_SIZE,
         offset,
       })
       setSearchQuery(query)
+      setSearchMolfile(queryMolfile ?? '')
       setSearchOffset(offset)
       setSearchResult(result)
       replaceSearchHistory({
-        query: result.query_canonical_smiles,
+        query,
+        ...(queryMolfile ? { molfile: queryMolfile } : {}),
         mode: searchMode,
         threshold: similarityThreshold,
         offset,
@@ -455,7 +476,8 @@ export function StructureEditorPage() {
           </div>
           <p className="structure-search-controls__note">
             Substructure candidates are fingerprint-screened with RDKit and
-            every retained hit is verified with an exact graph match.
+            every retained hit is verified with an exact graph match. Query
+            atoms such as “Any atom” are preserved from Ketcher.
           </p>
         </form>
 
@@ -463,7 +485,10 @@ export function StructureEditorPage() {
           <>
             <div className="structure-search-query">
               <span>{searchResult.mode.replace('_', ' ')}</span>
-              <code>{searchResult.query_canonical_smiles}</code>
+              <code>
+                {searchResult.query_smarts ??
+                  searchResult.query_canonical_smiles}
+              </code>
             </div>
             {searchResult.items.length ? (
               <>
@@ -530,6 +555,7 @@ export function StructureEditorPage() {
                     void runStructureSearch(
                       nextOffset,
                       searchQuery || searchResult.query_canonical_smiles,
+                      searchMolfile,
                     )
                   }
                 />

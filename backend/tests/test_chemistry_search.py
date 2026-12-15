@@ -66,6 +66,23 @@ def test_substructure_search_verifies_fingerprint_candidates(
     assert all(match.score is not None for match in matches)
 
 
+def test_substructure_search_treats_smiles_star_as_any_atom() -> None:
+    matches, total = search_structures(
+        parsed_query=parse_structure_smiles("C1C*CCO1"),
+        mode="SUBSTRUCTURE",
+        candidates=(
+            _candidate(1, "C1CCOCC1"),
+            _candidate(2, "C1CNCCC1"),
+        ),
+        threshold=0.0,
+        limit=50,
+        offset=0,
+    )
+
+    assert total == 1
+    assert [match.cims_id for match in matches] == [1]
+
+
 def test_structure_search_applies_offset_after_ranking(
     candidates: tuple[StructureSearchCandidate, ...],
 ) -> None:

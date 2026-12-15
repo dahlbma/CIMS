@@ -1,4 +1,10 @@
-import { fireEvent, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  MemoryRouter,
+  Route,
+  Routes,
+  useNavigate,
+} from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/client'
 import type { Bottle } from '../api/types'
@@ -178,4 +184,62 @@ describe('BottlesPage', () => {
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).not.toBe(0)
   })
+
+  it('restores applied filters after returning from a bottle', async () => {
+    mockedBottles.mockImplementation(async (_limit, _offset, filters) => {
+      const matches = filters?.bottle_id === checkedOutBottle.bottle_id
+      return {
+        items: matches ? [checkedOutBottle] : [],
+        total: matches ? 1 : 0,
+        limit: 50,
+        offset: 0,
+      }
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/bottles']}>
+        <Routes>
+          <Route path="/bottles" element={<BottlesPage />} />
+          <Route
+            path="/bottles/:bottleId"
+            element={<BottleDestination />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    fireEvent.change(screen.getByLabelText('Bottle ID'), {
+      target: { value: checkedOutBottle.bottle_id },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Apply filters' }))
+    fireEvent.click(
+      await screen.findByRole('link', {
+        name: checkedOutBottle.bottle_id,
+      }),
+    )
+
+    expect(await screen.findByText('Bottle destination')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Browser back' }))
+
+    expect(await screen.findByDisplayValue('B2147')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(mockedBottles).toHaveBeenLastCalledWith(
+        50,
+        0,
+        expect.objectContaining({ bottle_id: 'B2147' }),
+      ),
+    )
+  })
 })
+
+function BottleDestination() {
+  const navigate = useNavigate()
+  return (
+    <div>
+      <span>Bottle destination</span>
+      <button type="button" onClick={() => navigate(-1)}>
+        Browser back
+      </button>
+    </div>
+  )
+}

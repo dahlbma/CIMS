@@ -39,6 +39,7 @@ class StructureSearchMatch:
 def search_structures(
     *,
     parsed_query: ParsedSmiles,
+    query_smarts: str | None = None,
     mode: StructureSearchMode,
     candidates: Iterable[StructureSearchCandidate],
     threshold: float,
@@ -63,7 +64,11 @@ def search_structures(
             key=lambda match: match.cims_id,
         )
     elif mode == "SUBSTRUCTURE":
-        matches = _substructure_matches(parsed_query, records)
+        matches = _substructure_matches(
+            parsed_query,
+            records,
+            query_smarts,
+        )
     elif mode == "SIMILARITY":
         matches = _similarity_matches(parsed_query, records, threshold)
     else:
@@ -74,8 +79,15 @@ def search_structures(
 def _substructure_matches(
     parsed_query: ParsedSmiles,
     candidates: tuple[StructureSearchCandidate, ...],
+    query_smarts: str | None,
 ) -> list[StructureSearchMatch]:
-    query_molecule = _molecule(parsed_query.canonical_smiles or "")
+    query_source = (
+        query_smarts
+        or canonicalize_substructure_query(
+            parsed_query.canonical_smiles or ""
+        )
+    )
+    query_molecule = _query_molecule(query_source)
     query_screen = Chem.PatternFingerprint(
         query_molecule,
         fpSize=FINGERPRINT_BITS,
@@ -107,6 +119,25 @@ def _substructure_matches(
         )
     matches.sort(key=lambda match: (-float(match.score or 0), match.cims_id))
     return matches
+
+
+def canonicalize_substructure_query(source: str) -> str:
+    molecule = _query_molecule(source)
+    return Chem.MolToSmarts(molecule)
+
+
+def molfile_to_substructure_query(source_molfile: str) -> str:
+    with rdBase.BlockLogs():
+        molecule = Chem.MolFromMolBlock(
+            source_molfile,
+            sanitize=True,
+            removeHs=False,
+        )
+    if molecule is None or molecule.GetNumAtoms() == 0:
+        raise StructureSearchError(
+            "RDKit could not parse the supplied Molfile query."
+        )
+    return Chem.MolToSmarts(molecule)
 
 
 def _similarity_matches(
@@ -205,5 +236,16 @@ def _molecule(smiles: str) -> Chem.Mol:
     if molecule is None:
         raise StructureSearchError(
             f"Canonical structure {smiles!r} could not be parsed."
+        )
+    return molecule
+
+
+@lru_cache(maxsize=10_000)
+def _query_molecule(smarts: str) -> Chem.Mol:
+    with rdBase.BlockLogs():
+        molecule = Chem.MolFromSmarts(smarts)
+    if molecule is None or molecule.GetNumAtoms() == 0:
+        raise StructureSearchError(
+            f"Substructure query {smarts!r} could not be parsed as SMARTS."
         )
     return molecule

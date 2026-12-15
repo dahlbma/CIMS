@@ -118,6 +118,7 @@ describe('StructureEditorPage', () => {
     vi.mocked(api.searchStructures).mockReset()
     editorMock.getSmiles.mockReset()
     editorMock.getMolfile.mockReset()
+    editorMock.getMolfile.mockResolvedValue('Ketcher\n\n\n  0  0  0  0')
     vi.mocked(api.searchStructures).mockResolvedValue({
       items: [],
       total: 0,
@@ -218,6 +219,7 @@ describe('StructureEditorPage', () => {
     ).toBeInTheDocument()
     expect(api.searchStructures).toHaveBeenCalledWith({
       source_smiles: 'O=CCCCC=O',
+      source_molfile: 'Ketcher\n\n\n  0  0  0  0',
       mode: 'SUBSTRUCTURE',
       threshold: 0.7,
       limit: 25,
@@ -261,8 +263,43 @@ describe('StructureEditorPage', () => {
       await screen.findByRole('link', { name: 'Search result compound' }),
     ).toBeInTheDocument()
     expect(screen.getByTestId('initial-structure')).toHaveTextContent(
-      'O=CCCCC=O',
+      /Ketcher\s+0\s+0/,
     )
     expect(api.searchStructures).toHaveBeenCalledOnce()
+  })
+
+  it('submits Ketcher query atoms through a Molfile', async () => {
+    const sourceMolfile = `Ketcher
+
+  3  2  0  0  0  0  0  0  0  0999 V2000
+    0.0000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+    1.5000    0.0000    0.0000 A   0  0  0  0  0  0  0  0  0  0  0  0
+    3.0000    0.0000    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0
+  1  2  1  0  0  0  0
+  2  3  1  0  0  0  0
+M  END
+`
+    editorMock.getSmiles.mockResolvedValue('C*O')
+    editorMock.getMolfile.mockResolvedValue(sourceMolfile)
+
+    renderEditor('/structure-editor')
+
+    await screen.findByTestId('initial-structure')
+    fireEvent.click(screen.getByRole('button', { name: 'Initialize editor' }))
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Search structures' }),
+    )
+
+    expect(
+      await screen.findByText('No CIMS compounds matched this structure.'),
+    ).toBeInTheDocument()
+    expect(api.searchStructures).toHaveBeenCalledWith({
+      source_smiles: 'C*O',
+      source_molfile: sourceMolfile,
+      mode: 'SUBSTRUCTURE',
+      threshold: 0.7,
+      limit: 25,
+      offset: 0,
+    })
   })
 })

@@ -447,6 +447,50 @@ def test_reader_can_page_compounds_and_bottles(client: TestClient) -> None:
     assert bottles.json()["items"][0]["department_name"] == "CIMS test"
 
 
+def test_bottle_list_hides_discarded_unless_explicitly_selected(
+    client: TestClient,
+) -> None:
+    with Session(client.app.state.engine) as session:
+        compound = session.get(Compound, 500)
+        registration = session.scalar(
+            select(InventoryRegistration).where(
+                InventoryRegistration.cims_id == 500
+            )
+        )
+        room = session.scalar(
+            select(SubLocation).where(SubLocation.name == "A5300")
+        )
+        assert compound is not None
+        assert registration is not None
+        assert room is not None
+        session.add(
+            Bottle(
+                bottle_id="B501",
+                compound=compound,
+                inventory_registration=registration,
+                sub_location=room,
+                status="DISCARDED",
+                discarded_at=date.today(),
+                is_placeholder_id=False,
+            )
+        )
+        session.commit()
+
+    headers = {"Authorization": "Bearer reader-token"}
+    active = client.get("/api/bottles", headers=headers)
+    by_id = client.get("/api/bottles?bottle_id=B501", headers=headers)
+    by_status = client.get("/api/bottles?status=DISCARDED", headers=headers)
+
+    assert active.status_code == 200
+    assert [item["bottle_id"] for item in active.json()["items"]] == ["B500"]
+    assert by_id.status_code == 200
+    assert [item["bottle_id"] for item in by_id.json()["items"]] == ["B501"]
+    assert by_status.status_code == 200
+    assert [item["bottle_id"] for item in by_status.json()["items"]] == [
+        "B501"
+    ]
+
+
 def test_compound_bottle_locations_are_ordered_by_bottle_id(
     client: TestClient,
 ) -> None:
@@ -1570,6 +1614,72 @@ def test_reader_searches_exact_substructure_and_similarity(
     assert similarity.json()["total"] == 1
     assert similarity.json()["items"][0]["cims_id"] == 500
     assert similarity.json()["items"][0]["score"] == 1.0
+
+
+def test_substructure_search_preserves_any_atom_from_ketcher_molfile(
+    client: TestClient,
+) -> None:
+    with Session(client.app.state.engine) as session:
+        for cims_id, name, smiles in (
+            (501, "Oxygen ring", "C1CCOCC1"),
+            (502, "Morpholine", "O1CCNCC1"),
+            (503, "Nitrogen ring", "C1CNCCC1"),
+        ):
+            parsed = parse_structure_smiles(smiles)
+            assert parsed.canonical_smiles is not None
+            session.add(
+                Compound(cims_id=cims_id, name=name, is_active=True)
+            )
+            session.add(
+                CompoundStructure(
+                    cims_id=cims_id,
+                    source_smiles=smiles,
+                    canonical_smiles=parsed.canonical_smiles,
+                    inchi=parsed.inchi,
+                    inchikey=parsed.inchikey,
+                    fingerprint_algorithm="Morgan radius=2",
+                    fingerprint_bits=2048,
+                    fingerprint_blob=parsed.fingerprint_blob,
+                    parse_status=parsed.parse_status,
+                    parse_error=parsed.parse_error,
+                )
+            )
+        session.commit()
+
+    source_molfile = """
+  -INDIGO-12152615492D
+
+  6  6  0  0  0  0  0  0  0  0999 V2000
+   12.0290   -7.0847    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+   12.0290   -8.0847    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+   12.8950   -8.5847    0.0000 A   0  0  0  0  0  0  0  0  0  0  0  0
+   13.7610   -8.0847    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+   13.7610   -7.0847    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
+   12.8950   -6.5847    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0
+  1  2  1  0  0  0  0
+  2  3  1  0  0  0  0
+  3  4  1  0  0  0  0
+  4  5  1  0  0  0  0
+  5  6  1  0  0  0  0
+  6  1  1  0  0  0  0
+M  END
+"""
+    response = client.post(
+        "/api/search/structure",
+        headers={"Authorization": "Bearer reader-token"},
+        json={
+            "source_smiles": "C1C*CCO1",
+            "source_molfile": source_molfile,
+            "mode": "SUBSTRUCTURE",
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert {item["cims_id"] for item in response.json()["items"]} == {
+        501,
+        502,
+    }
+    assert "[!#1]" in response.json()["query_smarts"]
 
 
 def test_structure_search_rejects_invalid_query(
