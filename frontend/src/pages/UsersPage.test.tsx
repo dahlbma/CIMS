@@ -68,7 +68,7 @@ describe('UsersPage', () => {
     vi.mocked(api.allManagedUsers).mockResolvedValue(users)
     vi.mocked(api.createUser).mockResolvedValue({
       ...users[1],
-      user_code: 'new-user',
+      user_code: 'r7570',
       display_name: 'New User',
       email: null,
     })
@@ -95,27 +95,31 @@ describe('UsersPage', () => {
     expect(
       await screen.findByRole('heading', { name: 'CIMS users' }),
     ).toBeInTheDocument()
+    expect(
+      screen.queryByLabelText('User code'),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'CIMS assigns the next available r-number automatically.',
+      ),
+    ).toBeInTheDocument()
     expect(screen.getByText('Inactive User')).toBeInTheDocument()
     expect(
       screen.getAllByText('Inactive', { selector: 'span' }),
     ).toHaveLength(1)
 
-    fireEvent.change(screen.getByLabelText('User code'), {
-      target: { value: 'new-user' },
-    })
     fireEvent.change(screen.getByLabelText('Display name'), {
       target: { value: 'New User' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Add user' }))
 
     expect(api.createUser).toHaveBeenCalledWith({
-      user_code: 'new-user',
       display_name: 'New User',
       email: undefined,
     })
     expect(
       await screen.findByText(
-        'New User (new-user) was added to CIMS.',
+        'New User (r7570) was added to CIMS.',
       ),
     ).toBeInTheDocument()
 

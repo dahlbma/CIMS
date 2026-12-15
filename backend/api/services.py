@@ -991,25 +991,22 @@ def create_user(
     *,
     request: UserCreateRequest,
 ) -> UserRead:
-    user_code = request.user_code.strip()
     display_name = request.display_name.strip()
     email = request.email.strip() if request.email else None
     if not display_name:
         raise UserOperationError("Display name is required.")
-    if session.get(User, user_code) is not None:
-        raise UserOperationError(
-            f"User {user_code!r} already exists."
-        )
+    # Serialize user creation through the hub before allocating the next code.
     user_hubs = session.scalars(
         select(Location.id).where(
             Location.kind == "USER_HUB",
             Location.is_active.is_(True),
-        )
+        ).with_for_update()
     ).all()
     if len(user_hubs) != 1:
         raise UserOperationError(
             "A single active user hub is required to add a CIMS user."
         )
+    user_code = _next_user_code(session)
     user = User(
         user_code=user_code,
         display_name=display_name,
@@ -1037,6 +1034,21 @@ def create_user(
             f"User {user_code!r} could not be created."
         ) from exc
     return UserRead.model_validate(user)
+
+
+def _next_user_code(session: Session) -> str:
+    user_codes = session.scalars(
+        select(User.user_code)
+        .where(User.user_code.regexp_match(r"^r[0-9]+$"))
+        .with_for_update()
+    ).all()
+    max_number = max(
+        (int(str(code)[1:]) for code in user_codes),
+        default=0,
+    )
+    if max_number >= 9_999:
+        raise UserOperationError("No r#### user codes remain.")
+    return f"r{max_number + 1:04d}"
 
 
 def set_user_active(

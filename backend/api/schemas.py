@@ -165,11 +165,6 @@ class UserRead(ApiModel):
 
 
 class UserCreateRequest(ApiModel):
-    user_code: str = Field(
-        min_length=1,
-        max_length=32,
-        pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$",
-    )
     display_name: str = Field(min_length=1, max_length=160)
     email: str | None = Field(default=None, max_length=255)
 

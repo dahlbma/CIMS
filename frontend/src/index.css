@@ -1011,7 +1011,7 @@ select:focus {
 
 .user-admin-form {
   display: grid;
-  grid-template-columns: minmax(140px, 0.6fr) minmax(220px, 1fr) minmax(220px, 1fr) auto;
+  grid-template-columns: minmax(220px, 1fr) minmax(220px, 1fr) auto;
   align-items: end;
   gap: 15px;
   padding: 20px 24px 24px;
@@ -1019,6 +1019,10 @@ select:focus {
 
 .user-admin-form__submit {
   min-width: 116px;
+}
+
+.user-admin-form__note {
+  grid-column: 1 / -1;
 }
 
 .user-table th:last-child,

@@ -151,7 +151,8 @@ Basic endpoints include:
 - `POST /api/users` and `PATCH /api/users/{user_code}` for superuser-only
   user creation and activation/deactivation. Default user lists contain
   active users only, including inventory dropdown data. New active users
-  receive a personal `USER` sub-location under the CIMS user hub.
+  receive a server-generated `r####` code and a personal `USER` sub-location
+  under the CIMS user hub. Inactive r-codes remain reserved.
 - `POST /api/staged-bottles/{id}/complete` materializes a source row only
   after a real barcode is supplied; `TMP-*` candidate IDs are never live
   bottle primary keys.

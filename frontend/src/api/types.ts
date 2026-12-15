@@ -111,7 +111,6 @@ export type User = {
 }
 
 export type UserCreateRequest = {
-  user_code: string
   display_name: string
   email?: string
 }

@@ -15,7 +15,6 @@ import { EmptyState, ErrorState, LoadingState } from '../components/States'
 import { useResource } from '../hooks/useResource'
 
 const EMPTY_USER: UserCreateRequest = {
-  user_code: '',
   display_name: '',
   email: '',
 }
@@ -69,7 +68,6 @@ export function UsersPage() {
     setIsCreating(true)
     try {
       const created = await api.createUser({
-        user_code: draft.user_code.trim(),
         display_name: draft.display_name.trim(),
         email: draft.email?.trim() || undefined,
       })
@@ -153,22 +151,6 @@ export function UsersPage() {
           </div>
         </div>
         <form className="user-admin-form" onSubmit={createUser}>
-          <label className="field">
-            <span>User code</span>
-            <input
-              value={draft.user_code}
-              onChange={(event) =>
-                setDraft((current) => ({
-                  ...current,
-                  user_code: event.target.value,
-                }))
-              }
-              maxLength={32}
-              pattern="[A-Za-z0-9][A-Za-z0-9._-]*"
-              placeholder="e.g. r1234"
-              required
-            />
-          </label>
           <label className="field field--grow">
             <span>Display name</span>
             <input
@@ -206,6 +188,9 @@ export function UsersPage() {
             <Plus size={16} aria-hidden="true" />
             {isCreating ? 'Adding…' : 'Add user'}
           </button>
+          <small className="field-help user-admin-form__note">
+            CIMS assigns the next available r-number automatically.
+          </small>
         </form>
       </section>
 

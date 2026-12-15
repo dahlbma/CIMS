@@ -612,8 +612,16 @@ def test_superuser_can_create_and_deactivate_users(
 ) -> None:
     admin_headers = {"Authorization": "Bearer admin-token"}
     super_headers = {"Authorization": "Bearer super-token"}
+    with Session(client.app.state.engine) as session:
+        session.add(
+            User(
+                user_code="r7569",
+                display_name="Inactive high-code user",
+                is_active=False,
+            )
+        )
+        session.commit()
     payload = {
-        "user_code": "new-user",
         "display_name": "New User",
         "email": "new-user@example.test",
     }
@@ -634,28 +642,32 @@ def test_superuser_can_create_and_deactivate_users(
     assert created.status_code == 201, created.text
     assert created.json()["is_active"] is True
     assert created.json()["display_name"] == "New User"
+    generated_user_code = created.json()["user_code"]
+    assert generated_user_code == "r7570"
     user_location = client.get(
-        "/api/sub-locations?kind=USER&user_code=new-user",
+        f"/api/sub-locations?kind=USER&user_code={generated_user_code}",
         headers=super_headers,
     ).json()["items"]
     assert len(user_location) == 1
-    assert user_location[0]["barcode"] == "new-user"
+    assert user_location[0]["barcode"] == generated_user_code
 
-    duplicate = client.post(
+    supplied_code = client.post(
         "/api/users",
         headers=super_headers,
-        json=payload,
+        json={**payload, "user_code": "r1234"},
     )
-    assert duplicate.status_code == 409
+    assert supplied_code.status_code == 422
 
     active_users = client.get(
         "/api/users",
         headers=admin_headers,
     ).json()["items"]
-    assert "new-user" in {user["user_code"] for user in active_users}
+    assert generated_user_code in {
+        user["user_code"] for user in active_users
+    }
 
     deactivated = client.patch(
-        "/api/users/new-user",
+        f"/api/users/{generated_user_code}",
         headers=super_headers,
         json={"is_active": False},
     )
@@ -666,14 +678,26 @@ def test_superuser_can_create_and_deactivate_users(
         "/api/users",
         headers=admin_headers,
     ).json()["items"]
-    assert "new-user" not in {
+    assert generated_user_code not in {
         user["user_code"] for user in active_users
     }
     all_users = client.get(
         "/api/users?include_inactive=true",
         headers=super_headers,
     ).json()["items"]
-    assert "new-user" in {user["user_code"] for user in all_users}
+    assert generated_user_code in {
+        user["user_code"] for user in all_users
+    }
+    next_user = client.post(
+        "/api/users",
+        headers=super_headers,
+        json={
+            "display_name": "Next User",
+            "email": None,
+        },
+    )
+    assert next_user.status_code == 201, next_user.text
+    assert next_user.json()["user_code"] == "r7571"
     assert (
         client.get(
             "/api/users?include_inactive=true",
