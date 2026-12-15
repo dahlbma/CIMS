@@ -124,6 +124,13 @@ export type SubLocation = {
   is_active: boolean
 }
 
+export type LabelPrintResponse = {
+  label_type: 'BOTTLE' | 'SUBLOCATION'
+  barcode: string
+  short_text: string
+  printer: string
+}
+
 export type BottleStatus = 'AVAILABLE' | 'CHECKED_OUT' | 'DISCARDED' | 'MISSING'
 
 export type Bottle = {

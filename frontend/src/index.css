@@ -832,9 +832,44 @@ select:focus {
 }
 
 .location-tree__row--sub {
+  width: auto;
   min-height: 68px;
+  min-width: 0;
+  flex: 1 1 auto;
   padding: 12px 20px 12px 14px;
   border-radius: 9px;
+}
+
+.location-tree__sub-location-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.location-tree__print-button {
+  flex: 0 0 auto;
+  margin-right: 8px;
+  white-space: nowrap;
+}
+
+.location-tree__print-feedback {
+  margin: 0 14px 8px 54px;
+  padding: 8px 11px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font-size: calc(11px + var(--font-size-bump));
+}
+
+.location-tree__print-feedback--success {
+  border-color: #b9ddd4;
+  color: #1f665d;
+  background: #eef9f6;
+}
+
+.location-tree__print-feedback--error {
+  border-color: #ead0a2;
+  color: #7a551c;
+  background: #fff8e9;
 }
 
 .location-tree__chevron {
@@ -2277,6 +2312,20 @@ textarea:focus {
   .location-tree__row {
     grid-template-columns: 20px 34px minmax(0, 1fr);
     padding-inline: 12px;
+  }
+
+  .location-tree__sub-location-header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .location-tree__print-button {
+    align-self: flex-start;
+    margin: 0 12px 8px 46px;
+  }
+
+  .location-tree__print-feedback {
+    margin-left: 46px;
   }
 
   .location-tree__icon {

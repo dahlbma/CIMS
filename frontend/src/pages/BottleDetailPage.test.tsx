@@ -14,6 +14,7 @@ vi.mock('../api/client', async (importOriginal) => {
       ...original.api,
       bottle: vi.fn(),
       bottleEvents: vi.fn(),
+      printBottleLabel: vi.fn(),
     },
   }
 })
@@ -117,6 +118,45 @@ describe('BottleDetailPage discard state', () => {
       limit: 100,
       offset: 0,
     })
+    vi.mocked(api.printBottleLabel).mockResolvedValue({
+      label_type: 'BOTTLE',
+      barcode: bottle.bottle_id,
+      short_text: 'C5H8O2',
+      printer: 'HD-ZD421t',
+    })
+  })
+
+  it('submits the bottle label from the page action', async () => {
+    render(
+      <AuthContext.Provider
+        value={{
+          principal: { user_code: 'reader', role: 'READER' },
+          isCheckingSession: false,
+          signIn: vi.fn(),
+          signOut: vi.fn(),
+        }}
+      >
+        <MemoryRouter initialEntries={['/bottles/94961']}>
+          <Routes>
+            <Route
+              path="/bottles/:bottleId"
+              element={<BottleDetailPage />}
+            />
+          </Routes>
+        </MemoryRouter>
+      </AuthContext.Provider>,
+    )
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Print bottle' }),
+    )
+
+    expect(api.printBottleLabel).toHaveBeenCalledWith('94961')
+    expect(
+      await screen.findByText(
+        'Bottle label 94961 was submitted to HD-ZD421t.',
+      ),
+    ).toBeInTheDocument()
   })
 
   it('shows the discarded field and audit event immediately after discard', async () => {

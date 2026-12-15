@@ -5,6 +5,7 @@ import {
   History,
   MapPin,
   Package,
+  Printer,
 } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
@@ -33,6 +34,9 @@ export function BottleDetailPage() {
   )
   const [latestMutation, setLatestMutation] =
     useState<BottleMutation | null>(null)
+  const [isPrintingLabel, setIsPrintingLabel] = useState(false)
+  const [printMessage, setPrintMessage] = useState<string | null>(null)
+  const [printError, setPrintError] = useState<string | null>(null)
 
   if (!bottleId) {
     return <ErrorState error={new Error('The bottle ID is missing.')} />
@@ -47,6 +51,27 @@ export function BottleDetailPage() {
   const activeMutation =
     latestMutation?.bottle.bottle_id === bottleId ? latestMutation : null
   const item = activeMutation?.bottle ?? bottle.data
+
+  async function printBottleLabel() {
+    setIsPrintingLabel(true)
+    setPrintMessage(null)
+    setPrintError(null)
+    try {
+      const result = await api.printBottleLabel(item.bottle_id)
+      setPrintMessage(
+        `Bottle label ${result.barcode} was submitted to ${result.printer}.`,
+      )
+    } catch (error) {
+      setPrintError(
+        error instanceof Error
+          ? error.message
+          : 'The bottle label could not be printed.',
+      )
+    } finally {
+      setIsPrintingLabel(false)
+    }
+  }
+
   const fetchedEvents = events.data?.items ?? []
   const visibleEvents = activeMutation
     ? [
@@ -69,11 +94,33 @@ export function BottleDetailPage() {
         description={`CIMS ${item.cims_id} · ${item.registration_local_name || 'Source registration'}`}
         actions={
           <>
+            <button
+              className="button button--secondary button--small"
+              type="button"
+              disabled={isPrintingLabel}
+              onClick={() => void printBottleLabel()}
+            >
+              <Printer size={16} aria-hidden="true" />
+              {isPrintingLabel ? 'Printing…' : 'Print bottle'}
+            </button>
             <TypeBadge type={item.location_type} />
             <StatusBadge status={item.status} />
           </>
         }
       />
+
+      {printMessage && (
+        <div className="notice notice--success" role="status">
+          <strong>Label submitted</strong>
+          <span>{printMessage}</span>
+        </div>
+      )}
+      {printError && (
+        <div className="notice notice--warning" role="alert">
+          <strong>Label print failed</strong>
+          <span>{printError}</span>
+        </div>
+      )}
 
       {item.status === 'DISCARDED' && (
         <div className="notice notice--danger" role="status">

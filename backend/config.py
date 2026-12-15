@@ -35,6 +35,8 @@ class LoginCredential:
 class ApiSettings:
     environment: str = "development"
     log_level: str = "INFO"
+    label_printer: str = "HD-ZD421t"
+    cups_server: str | None = "ipp.sys.kth.se:631"
     api_credentials: tuple[ApiCredential, ...] = ()
     login_credentials: tuple[LoginCredential, ...] = ()
     cors_origins: tuple[str, ...] = (
@@ -120,9 +122,22 @@ class ApiSettings:
                 )
             )
 
+        label_printer = os.environ.get(
+            "CIMS_LABEL_PRINTER",
+            "HD-ZD421t",
+        ).strip()
+        if not label_printer:
+            raise SettingsError("CIMS_LABEL_PRINTER must not be blank.")
+        cups_server = os.environ.get(
+            "CIMS_CUPS_SERVER",
+            "ipp.sys.kth.se:631",
+        ).strip() or None
+
         return cls(
             environment=os.environ.get("CIMS_ENVIRONMENT", "development"),
             log_level=os.environ.get("CIMS_LOG_LEVEL", "INFO").upper(),
+            label_printer=label_printer,
+            cups_server=cups_server,
             api_credentials=tuple(credentials),
             login_credentials=tuple(login_credentials),
             cors_origins=tuple(

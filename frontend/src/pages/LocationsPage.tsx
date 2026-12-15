@@ -3,6 +3,7 @@ import {
   ChevronRight,
   MapPin,
   Package,
+  Printer,
   ScanLine,
   Search,
   UserRoundCog,
@@ -318,6 +319,9 @@ function SubLocationNode({
   isExpanded,
   onToggle,
 }: SubLocationNodeProps) {
+  const [isPrinting, setIsPrinting] = useState(false)
+  const [printMessage, setPrintMessage] = useState<string | null>(null)
+  const [printError, setPrintError] = useState<string | null>(null)
   const childId = `sub-location-${subLocation.id}-bottles`
   const Icon =
     subLocation.kind === 'USER'
@@ -334,47 +338,100 @@ function SubLocationNode({
         ? 'Accepts any type'
         : 'No accepted types'
 
+  async function printSubLocationLabel() {
+    setIsPrinting(true)
+    setPrintMessage(null)
+    setPrintError(null)
+    try {
+      const result = await api.printSubLocationLabel(subLocation.id)
+      setPrintMessage(
+        `Sublocation label ${result.barcode} was submitted to ${result.printer}.`,
+      )
+    } catch (error) {
+      setPrintError(
+        error instanceof Error
+          ? error.message
+          : 'The sublocation label could not be printed.',
+      )
+    } finally {
+      setIsPrinting(false)
+    }
+  }
+
   return (
     <li className="location-tree__sub-location">
-      <button
-        className={`location-tree__row location-tree__row--sub ${
-          isExpanded ? 'location-tree__row--expanded' : ''
-        }`}
-        type="button"
-        aria-expanded={isExpanded}
-        aria-controls={childId}
-        onClick={onToggle}
-      >
-        <span className="location-tree__chevron">
-          {isExpanded ? (
-            <ChevronDown size={16} aria-hidden="true" />
-          ) : (
-            <ChevronRight size={16} aria-hidden="true" />
-          )}
-        </span>
-        <span
-          className={`location-tree__icon location-tree__icon--${subLocation.kind.toLowerCase()}`}
+      <div className="location-tree__sub-location-header">
+        <button
+          className={`location-tree__row location-tree__row--sub ${
+            isExpanded ? 'location-tree__row--expanded' : ''
+          }`}
+          type="button"
+          aria-expanded={isExpanded}
+          aria-controls={childId}
+          onClick={onToggle}
         >
-          <Icon size={17} aria-hidden="true" />
-        </span>
-        <span className="location-tree__copy">
-          <strong>{subLocation.name}</strong>
-          <small>
-            {subLocation.scanner_label
-              ? `Scanner label ${subLocation.scanner_label} · `
-              : ''}
-            {accepted}
-          </small>
-        </span>
-        <span className="location-tree__meta">
-          <span className="badge badge--type">
-            {titleCase(subLocation.kind)}
+          <span className="location-tree__chevron">
+            {isExpanded ? (
+              <ChevronDown size={16} aria-hidden="true" />
+            ) : (
+              <ChevronRight size={16} aria-hidden="true" />
+            )}
           </span>
-          {subLocation.user_code && (
-            <span className="mono">{subLocation.user_code}</span>
-          )}
-        </span>
-      </button>
+          <span
+            className={`location-tree__icon location-tree__icon--${subLocation.kind.toLowerCase()}`}
+          >
+            <Icon size={17} aria-hidden="true" />
+          </span>
+          <span className="location-tree__copy">
+            <strong>{subLocation.name}</strong>
+            <small>
+              {subLocation.scanner_label
+                ? `Scanner label ${subLocation.scanner_label} · `
+                : ''}
+              {accepted}
+            </small>
+          </span>
+          <span className="location-tree__meta">
+            <span className="badge badge--type">
+              {titleCase(subLocation.kind)}
+            </span>
+            {subLocation.user_code && (
+              <span className="mono">{subLocation.user_code}</span>
+            )}
+          </span>
+        </button>
+        <button
+          className="button button--secondary button--small location-tree__print-button"
+          type="button"
+          aria-label={`Print sublocation label for ${subLocation.name}`}
+          disabled={!subLocation.barcode || isPrinting}
+          title={
+            subLocation.barcode
+              ? undefined
+              : 'This sublocation has no barcode to print.'
+          }
+          onClick={() => void printSubLocationLabel()}
+        >
+          <Printer size={15} aria-hidden="true" />
+          {isPrinting ? 'Printing…' : 'Print sublocation'}
+        </button>
+      </div>
+      {printMessage && (
+        <div
+          className="location-tree__print-feedback location-tree__print-feedback--success"
+          role="status"
+        >
+          {printMessage}
+        </div>
+      )}
+      {printError && (
+        <div
+          className="location-tree__print-feedback location-tree__print-feedback--error"
+          role="alert"
+        >
+          {printError}
+        </div>
+      )}
       {isExpanded && (
         <SubLocationBottles
           id={childId}

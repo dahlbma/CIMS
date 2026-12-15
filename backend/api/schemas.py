@@ -44,6 +44,13 @@ class LoginResponse(ApiModel):
     role: Literal["READER", "ADMIN"]
 
 
+class LabelPrintResponse(ApiModel):
+    label_type: Literal["BOTTLE", "SUBLOCATION"]
+    barcode: str
+    short_text: str
+    printer: str
+
+
 class CompoundBottleRead(ApiModel):
     bottle_id: str
     sub_location_name: str

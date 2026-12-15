@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from backend.config import ApiSettings
 from backend.inventory import BottleMoveError
+from backend.labels import LabelPrintError
 
 from .auth import (
     Principal,
@@ -38,6 +39,7 @@ from .schemas import (
     DataQualityRead,
     DiscardBottleRequest,
     HealthResponse,
+    LabelPrintResponse,
     InventoryRegistrationRead,
     LocationRead,
     LocationTypeRead,
@@ -58,6 +60,7 @@ from .schemas import (
 )
 from .services import (
     InventoryOperationError,
+    LabelOperationError,
     ResourceNotFoundError,
     StructureAlreadyRegisteredError,
     StructureOperationError,
@@ -82,6 +85,8 @@ from .services import (
     list_sub_locations,
     list_users,
     move_inventory_bottle,
+    print_bottle_label,
+    print_sub_location_label,
     preview_bottle_clone,
     register_compound_structure,
     register_compound_inventory,
@@ -438,6 +443,47 @@ def bottle(
     return _not_found_to_404(get_bottle, session, bottle_id)
 
 
+@router.post(
+    "/bottles/{bottle_id}/label",
+    response_model=LabelPrintResponse,
+)
+def print_bottle(
+    bottle_id: str,
+    request: Request,
+    session: Session = Depends(get_session),
+    _: Principal = Depends(require_reader),
+) -> LabelPrintResponse:
+    settings: ApiSettings = request.app.state.settings
+    try:
+        label = print_bottle_label(
+            session,
+            bottle_id=bottle_id,
+            printer=settings.label_printer,
+            cups_server=settings.cups_server,
+        )
+    except ResourceNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except LabelOperationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from exc
+    except LabelPrintError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+    return LabelPrintResponse(
+        label_type=label.kind,
+        barcode=label.barcode,
+        short_text=label.short_text,
+        printer=settings.label_printer,
+    )
+
+
 @router.get(
     "/bottles/{bottle_id}/events",
     response_model=Page[BottleEventRead],
@@ -791,6 +837,47 @@ def sub_locations(
             detail=str(exc),
         ) from exc
     return Page(items=items, total=total, limit=limit, offset=offset)
+
+
+@router.post(
+    "/sub-locations/{sub_location_id}/label",
+    response_model=LabelPrintResponse,
+)
+def print_sub_location(
+    sub_location_id: int,
+    request: Request,
+    session: Session = Depends(get_session),
+    _: Principal = Depends(require_reader),
+) -> LabelPrintResponse:
+    settings: ApiSettings = request.app.state.settings
+    try:
+        label = print_sub_location_label(
+            session,
+            sub_location_id=sub_location_id,
+            printer=settings.label_printer,
+            cups_server=settings.cups_server,
+        )
+    except ResourceNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except LabelOperationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from exc
+    except LabelPrintError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+    return LabelPrintResponse(
+        label_type=label.kind,
+        barcode=label.barcode,
+        short_text=label.short_text,
+        printer=settings.label_printer,
+    )
 
 
 @router.get("/location-types", response_model=list[LocationTypeRead])

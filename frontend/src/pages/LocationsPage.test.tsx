@@ -14,6 +14,7 @@ vi.mock('../api/client', async (importOriginal) => {
       allLocations: vi.fn(),
       allSubLocations: vi.fn(),
       bottles: vi.fn(),
+      printSubLocationLabel: vi.fn(),
     },
   }
 })
@@ -105,6 +106,63 @@ describe('LocationsPage', () => {
       limit: 25,
       offset: 0,
     })
+    vi.mocked(api.printSubLocationLabel).mockResolvedValue({
+      label_type: 'SUBLOCATION',
+      barcode: 'r6025',
+      short_text: 'Chemistry fridge',
+      printer: 'HD-ZD421t',
+    })
+  })
+
+  it('prints a visible sub-location without expanding its bottles', async () => {
+    renderRoute(<LocationsPage />, '/locations')
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: /A5300/ }),
+    )
+    const printButton = await screen.findByRole('button', {
+      name: 'Print sublocation label for Chemistry fridge',
+    })
+
+    fireEvent.click(printButton)
+
+    expect(api.printSubLocationLabel).toHaveBeenCalledWith(20)
+    expect(api.bottles).not.toHaveBeenCalled()
+    expect(
+      await screen.findByText(
+        'Sublocation label r6025 was submitted to HD-ZD421t.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('disables printing for a sub-location without a barcode', async () => {
+    vi.mocked(api.allSubLocations).mockResolvedValue([
+      {
+        id: 21,
+        location_id: 10,
+        name: 'Unbarcoded room',
+        kind: 'ROOM',
+        source_storage_id: null,
+        source_room_id: 3382,
+        barcode: null,
+        user_code: null,
+        scanner_label: null,
+        accepted_location_types: [],
+        is_active: true,
+      },
+    ])
+    renderRoute(<LocationsPage />, '/locations')
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: /A5300/ }),
+    )
+
+    expect(
+      await screen.findByRole('button', {
+        name: 'Print sublocation label for Unbarcoded room',
+      }),
+    ).toBeDisabled()
+    expect(api.printSubLocationLabel).not.toHaveBeenCalled()
   })
 
   it('expands a location, sub-location and lazy bottle contents', async () => {
@@ -118,7 +176,7 @@ describe('LocationsPage', () => {
 
     fireEvent.click(location)
     const subLocation = await screen.findByRole('button', {
-      name: /Chemistry fridge/,
+      name: /^Chemistry fridge/,
     })
     fireEvent.click(subLocation)
 
@@ -149,12 +207,12 @@ describe('LocationsPage', () => {
     )
 
     expect(
-      await screen.findByRole('button', { name: /Chemistry fridge/ }),
+      await screen.findByRole('button', { name: /^Chemistry fridge/ }),
     ).toBeInTheDocument()
     expect(api.bottles).not.toHaveBeenCalled()
 
     fireEvent.click(
-      screen.getByRole('button', { name: /Chemistry fridge/ }),
+      screen.getByRole('button', { name: /^Chemistry fridge/ }),
     )
     expect(
       await screen.findByRole('link', { name: 'B-100' }),

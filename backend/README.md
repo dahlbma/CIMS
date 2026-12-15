@@ -48,9 +48,10 @@ workbook and never creates inventory bottles:
 ```
 
 The chemistry importer stores the exact workbook SMILES, canonical RDKit
-SMILES, InChI, InChIKey, Morgan fingerprint, molecular weight and EC number.
-Invalid source structures and rows without SMILES remain visible as
-`INVALID`/`UNSUPPORTED`; they do not block valid structures.
+SMILES, InChI, InChIKey, Morgan fingerprint, RDKit-calculated molecular
+formula and monoisotopic mass, molecular weight and EC number. Invalid source
+structures and rows without SMILES remain visible as `INVALID`/`UNSUPPORTED`;
+they do not block valid structures.
 
 The command reports row, bottle, warning, new-user, alias, and classification
 counts without connecting to MySQL. Validation accepts the exact 48-header
@@ -149,6 +150,10 @@ Basic endpoints include:
   with the existing CIMS ID instead of creating a duplicate. RDKit derives
   molecular formula, average molecular weight, monoisotopic mass, canonical
   SMILES, InChI, InChIKey and the search fingerprint automatically.
+- Authenticated users can submit ZPL bottle and sub-location labels with
+  `POST /api/bottles/{bottle_id}/label` and
+  `POST /api/sub-locations/{sub_location_id}/label`. The CUPS queue and
+  server are configured with `CIMS_LABEL_PRINTER` and `CIMS_CUPS_SERVER`.
 - `POST /api/search/structure` performs authenticated exact, substructure or
   thresholded Morgan/Tanimoto similarity search. The API performs RDKit
   fingerprint screening and graph verification; MySQL only stores the source

@@ -55,3 +55,13 @@ def test_reads_local_username_password_login(monkeypatch) -> None:
     assert login.api_credential.role == Role.ADMIN
     assert login.api_credential.token
     assert login.api_credential in settings.api_credentials
+
+
+def test_reads_label_printer_configuration(monkeypatch) -> None:
+    monkeypatch.setenv("CIMS_LABEL_PRINTER", "Lab-ZD421")
+    monkeypatch.setenv("CIMS_CUPS_SERVER", "")
+
+    settings = ApiSettings.from_environment()
+
+    assert settings.label_printer == "Lab-ZD421"
+    assert settings.cups_server is None

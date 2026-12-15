@@ -9,6 +9,7 @@ import type {
   Compound,
   DataQuality,
   InventoryRegistration,
+  LabelPrintResponse,
   Location,
   LocationType,
   LoginResponse,
@@ -241,6 +242,13 @@ export const api = {
     return request<Bottle>(`/bottles/${encodeURIComponent(bottleId)}`)
   },
 
+  printBottleLabel(bottleId: string) {
+    return request<LabelPrintResponse>(
+      `/bottles/${encodeURIComponent(bottleId)}/label`,
+      { method: 'POST' },
+    )
+  },
+
   bottleEvents(bottleId: string, limit = 100, offset = 0) {
     return request<Page<BottleEvent>>(
       withPage(
@@ -445,6 +453,13 @@ export const api = {
   } = {}) {
     return getAllPages((limit, offset) =>
       this.subLocations(limit, offset, parameters),
+    )
+  },
+
+  printSubLocationLabel(subLocationId: number) {
+    return request<LabelPrintResponse>(
+      `/sub-locations/${subLocationId}/label`,
+      { method: 'POST' },
     )
   },
 

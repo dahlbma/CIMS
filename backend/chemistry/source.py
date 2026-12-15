@@ -40,6 +40,8 @@ class ChemistryRecord:
     source_row_count: int
     source_row_numbers: tuple[int, ...]
     cxsmiles_trimmed: bool
+    molecular_formula: str | None = None
+    monoisotopic_mass: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -192,6 +194,8 @@ def _record_from_rows(
         inchi=parsed.inchi,
         inchikey=parsed.inchikey,
         fingerprint_blob=parsed.fingerprint_blob,
+        molecular_formula=parsed.molecular_formula,
+        monoisotopic_mass=parsed.monoisotopic_mass,
         molecular_weight=molecular_weight,
         ec_number=ec_number,
         parse_status=parsed.parse_status,

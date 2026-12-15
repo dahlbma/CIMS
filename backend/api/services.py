@@ -24,6 +24,7 @@ from backend.chemistry.source import (
 from backend.importer.contracts import LOCATION_TYPE_VALUES
 from backend.importer.source import user_code_for_row
 from backend.inventory import BottleMoveResult, move_bottle
+from backend.labels import Label, normalize_barcode, print_labels
 from backend.models import (
     Bottle,
     BottleEvent,
@@ -89,6 +90,10 @@ class InventoryOperationError(RuntimeError):
 
 
 class StructureOperationError(RuntimeError):
+    pass
+
+
+class LabelOperationError(RuntimeError):
     pass
 
 
@@ -756,6 +761,90 @@ def get_bottle(session: Session, bottle_id: str) -> BottleRead:
     return BottleRead.model_validate(row[0]).model_copy(
         update={"created_by_user_code": row[1]}
     )
+
+
+def print_bottle_label(
+    session: Session,
+    *,
+    bottle_id: str,
+    printer: str,
+    cups_server: str | None,
+) -> Label:
+    row = session.execute(
+        select(Bottle.bottle_id, Compound.molecular_formula)
+        .join(Compound, Compound.cims_id == Bottle.cims_id)
+        .where(Bottle.bottle_id == bottle_id)
+    ).one_or_none()
+    if row is None:
+        raise ResourceNotFoundError(f"Bottle {bottle_id!r} was not found.")
+    formula = str(row.molecular_formula or "").strip()
+    if not formula:
+        raise LabelOperationError(
+            f"Bottle {bottle_id!r} has no molecular formula to print."
+        )
+    try:
+        barcode = normalize_barcode(str(row.bottle_id))
+    except ValueError as exc:
+        raise LabelOperationError(
+            f"Bottle {bottle_id!r} has an invalid barcode."
+        ) from exc
+    label = Label(
+        kind="BOTTLE",
+        barcode=barcode,
+        short_text=formula,
+    )
+    print_labels(
+        [label],
+        printer=printer,
+        cups_server=cups_server,
+    )
+    return label
+
+
+def print_sub_location_label(
+    session: Session,
+    *,
+    sub_location_id: int,
+    printer: str,
+    cups_server: str | None,
+) -> Label:
+    sub_location = session.scalars(
+        select(SubLocation).where(
+            SubLocation.id == sub_location_id,
+            SubLocation.is_active.is_(True),
+        )
+    ).first()
+    if sub_location is None:
+        raise ResourceNotFoundError(
+            f"Sub-location {sub_location_id} was not found."
+        )
+    raw_barcode = str(sub_location.barcode or "").strip()
+    if not raw_barcode:
+        raise LabelOperationError(
+            f"Sub-location {sub_location_id} has no barcode to print."
+        )
+    try:
+        barcode = normalize_barcode(raw_barcode)
+    except ValueError as exc:
+        raise LabelOperationError(
+            f"Sub-location {sub_location_id} has an invalid barcode."
+        ) from exc
+    name = str(sub_location.name).strip()
+    if not name:
+        raise LabelOperationError(
+            f"Sub-location {sub_location_id} has no name to print."
+        )
+    label = Label(
+        kind="SUBLOCATION",
+        barcode=barcode,
+        short_text=name,
+    )
+    print_labels(
+        [label],
+        printer=printer,
+        cups_server=cups_server,
+    )
+    return label
 
 
 def list_bottle_events(

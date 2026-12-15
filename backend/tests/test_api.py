@@ -17,6 +17,7 @@ from backend.config import (
     LoginCredential,
     Role,
 )
+from backend.labels import Label, LabelPrintError
 from backend.models import (
     Base,
     Bottle,
@@ -105,6 +106,7 @@ def client() -> Iterator[TestClient]:
             cims_id=500,
             name="Test compound",
             cas_number="100-00-0",
+            molecular_formula="C2H6O",
         )
         structure = CompoundStructure(
             cims_id=500,
@@ -198,6 +200,123 @@ def test_health_is_public(client: TestClient) -> None:
 
     assert response.status_code == 200, response.text
     assert response.json() == {"status": "ok"}
+
+
+def test_reader_prints_bottle_and_sub_location_labels(
+    client: TestClient,
+    monkeypatch,
+) -> None:
+    submitted: list[tuple[list[Label], dict[str, object]]] = []
+
+    def fake_print(labels, **kwargs):
+        submitted.append((list(labels), kwargs))
+
+    monkeypatch.setattr("backend.api.services.print_labels", fake_print)
+    headers = {"Authorization": "Bearer reader-token"}
+
+    bottle_response = client.post(
+        "/api/bottles/B500/label",
+        headers=headers,
+    )
+    sub_locations = client.get(
+        "/api/sub-locations?kind=STORAGE",
+        headers=headers,
+    ).json()["items"]
+    fridge = next(
+        item for item in sub_locations if item["barcode"] == "SL10"
+    )
+    sub_location_response = client.post(
+        f"/api/sub-locations/{fridge['id']}/label",
+        headers=headers,
+    )
+
+    assert bottle_response.status_code == 200, bottle_response.text
+    assert bottle_response.json() == {
+        "label_type": "BOTTLE",
+        "barcode": "B500",
+        "short_text": "C2H6O",
+        "printer": "HD-ZD421t",
+    }
+    assert sub_location_response.status_code == 200, (
+        sub_location_response.text
+    )
+    assert sub_location_response.json() == {
+        "label_type": "SUBLOCATION",
+        "barcode": "SL10",
+        "short_text": "Chemistry fridge",
+        "printer": "HD-ZD421t",
+    }
+    assert [(label.kind, label.barcode) for labels, _ in submitted for label in labels] == [
+        ("BOTTLE", "B500"),
+        ("SUBLOCATION", "SL10"),
+    ]
+    assert all(
+        kwargs
+        == {
+            "printer": "HD-ZD421t",
+            "cups_server": "ipp.sys.kth.se:631",
+        }
+        for _, kwargs in submitted
+    )
+
+
+def test_label_print_rejects_missing_formula(
+    client: TestClient,
+) -> None:
+    with Session(client.app.state.engine) as session:
+        compound = session.get(Compound, 500)
+        assert compound is not None
+        compound.molecular_formula = None
+        session.commit()
+
+    response = client.post(
+        "/api/bottles/B500/label",
+        headers={"Authorization": "Bearer reader-token"},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == (
+        "Bottle 'B500' has no molecular formula to print."
+    )
+
+
+def test_label_print_rejects_sub_location_without_barcode(
+    client: TestClient,
+) -> None:
+    headers = {"Authorization": "Bearer reader-token"}
+    sub_locations = client.get(
+        "/api/sub-locations?kind=ROOM",
+        headers=headers,
+    ).json()["items"]
+    room = next(item for item in sub_locations if item["barcode"] is None)
+
+    response = client.post(
+        f"/api/sub-locations/{room['id']}/label",
+        headers=headers,
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == (
+        f"Sub-location {room['id']} has no barcode to print."
+    )
+
+
+def test_label_print_reports_printer_failure(
+    client: TestClient,
+    monkeypatch,
+) -> None:
+    def fail_print(*args, **kwargs):
+        raise LabelPrintError("Printer queue unavailable.")
+
+    monkeypatch.setattr("backend.api.services.print_labels", fail_print)
+
+    response = client.post(
+        "/api/bottles/B500/label",
+        headers={"Authorization": "Bearer reader-token"},
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Printer queue unavailable."
 
 
 def test_api_requires_bearer_token(client: TestClient) -> None:

@@ -75,8 +75,11 @@ def test_normalizes_valid_smiles_and_recovers_cxsmiles(
     assert records[1].canonical_smiles == "CCO"
     assert records[1].inchikey == "LFQSCWFLJHTTHZ-UHFFFAOYSA-N"
     assert records[1].fingerprint_blob
+    assert records[1].molecular_formula == "C2H6O"
+    assert records[1].monoisotopic_mass == Decimal("46.041864812")
     assert records[2].cxsmiles_trimmed is True
     assert records[2].canonical_smiles == "C1CCCCC1"
+    assert records[2].molecular_formula == "C6H12"
 
 
 def test_preserves_invalid_and_blank_source_states(
@@ -102,9 +105,11 @@ def test_preserves_invalid_and_blank_source_states(
 
     assert supplement.records[0].parse_status == "INVALID"
     assert supplement.records[0].source_smiles == "[not-smiles"
+    assert supplement.records[0].molecular_formula is None
     assert supplement.records[1].parse_status == "UNSUPPORTED"
     assert supplement.records[1].source_smiles is None
     assert supplement.records[1].canonical_smiles is None
+    assert supplement.records[1].molecular_formula is None
 
 
 def test_rejects_conflicting_repeat_values(tmp_path: Path) -> None:

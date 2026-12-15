@@ -3,10 +3,11 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import Numeric, bindparam, text
 from sqlalchemy.engine import Connection, Engine
 
 from .source import (
+    ChemistryRecord,
     FINGERPRINT_ALGORITHM,
     FINGERPRINT_BITS,
     ChemistrySupplement,
@@ -189,22 +190,30 @@ class ChemistryImporter:
     def _upsert_compound(
         self,
         connection: Connection,
-        record,
+        record: ChemistryRecord,
     ) -> None:
-        connection.execute(
-            text(
-                """
+        statement = text(
+            """
                 UPDATE compound
                 SET
+                    molecular_formula = :molecular_formula,
+                    monoisotopic_mass = :monoisotopic_mass,
                     molecular_weight = COALESCE(
                         :molecular_weight, molecular_weight
                     ),
                     ec_number = COALESCE(:ec_number, ec_number)
                 WHERE cims_id = :cims_id
-                """
-            ),
+            """
+        ).bindparams(
+            bindparam("molecular_weight", type_=Numeric(18, 6)),
+            bindparam("monoisotopic_mass", type_=Numeric(18, 9)),
+        )
+        connection.execute(
+            statement,
             {
                 "cims_id": record.cims_id,
+                "molecular_formula": record.molecular_formula,
+                "monoisotopic_mass": record.monoisotopic_mass,
                 "molecular_weight": record.molecular_weight,
                 "ec_number": record.ec_number,
             },
@@ -213,7 +222,7 @@ class ChemistryImporter:
     def _upsert_structure(
         self,
         connection: Connection,
-        record,
+        record: ChemistryRecord,
     ) -> None:
         connection.execute(
             text(
