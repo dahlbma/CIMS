@@ -27,6 +27,7 @@ import type {
   User,
   UserCreateRequest,
 } from './types'
+import { normalizeScannedBarcode } from '../utils/barcode'
 
 const TOKEN_KEY = 'cims.api-token'
 const DEFAULT_BASE_URL = 'http://127.0.0.1:8000/api'
@@ -241,7 +242,9 @@ export const api = {
   },
 
   bottle(bottleId: string) {
-    return request<Bottle>(`/bottles/${encodeURIComponent(bottleId)}`)
+    return request<Bottle>(
+      `/bottles/${encodeURIComponent(normalizeScannedBarcode(bottleId))}`,
+    )
   },
 
   printBottleLabel(bottleId: string) {
@@ -461,7 +464,7 @@ export const api = {
   },
 
   async subLocationByScannerLabel(label: string) {
-    const scannerLabel = label.trim()
+    const scannerLabel = normalizeScannedBarcode(label)
     if (!scannerLabel) {
       throw new ApiError(400, 'Enter a sub-location barcode.')
     }

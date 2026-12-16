@@ -278,6 +278,28 @@ def test_reader_finds_sub_locations_by_scanner_label(
     assert user_response.json()["items"][0]["user_code"] == "r-reader"
 
 
+def test_scanner_normalizes_legacy_bottle_and_location_wrappers(
+    client: TestClient,
+) -> None:
+    headers = {"Authorization": "Bearer reader-token"}
+
+    bottle_response = client.get(
+        "/api/bottles/+BB500$",
+        headers=headers,
+    )
+    location_response = client.get(
+        "/api/sub-locations",
+        headers=headers,
+        params={"scanner_label": "+BR-READER$"},
+    )
+
+    assert bottle_response.status_code == 200, bottle_response.text
+    assert bottle_response.json()["bottle_id"] == "B500"
+    assert location_response.status_code == 200, location_response.text
+    assert location_response.json()["total"] == 1
+    assert location_response.json()["items"][0]["user_code"] == "r-reader"
+
+
 def test_reader_prints_bottle_and_sub_location_labels(
     client: TestClient,
     monkeypatch,

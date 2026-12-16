@@ -26,7 +26,12 @@ from backend.chemistry.source import (
 from backend.importer.contracts import LOCATION_TYPE_VALUES
 from backend.importer.source import user_code_for_row
 from backend.inventory import BottleMoveResult, move_bottle
-from backend.labels import Label, normalize_barcode, print_labels
+from backend.labels import (
+    Label,
+    normalize_barcode,
+    normalize_scanned_barcode,
+    print_labels,
+)
 from backend.models import (
     Bottle,
     BottleEvent,
@@ -704,8 +709,9 @@ def list_bottles(
         )
     )
     if bottle_id is not None and bottle_id.strip():
+        normalized_bottle_id = normalize_scanned_barcode(bottle_id)
         query = query.where(
-            Bottle.bottle_id.ilike(f"%{bottle_id.strip()}%")
+            Bottle.bottle_id.ilike(f"%{normalized_bottle_id}%")
         )
     if cims_id is not None:
         query = query.where(Bottle.cims_id == cims_id)
@@ -778,6 +784,7 @@ def list_bottles(
 
 
 def get_bottle(session: Session, bottle_id: str) -> BottleRead:
+    bottle_id = normalize_scanned_barcode(bottle_id)
     row = session.execute(
         select(
             Bottle,
@@ -815,6 +822,7 @@ def print_bottle_label(
     printer: str,
     cups_server: str | None,
 ) -> Label:
+    bottle_id = normalize_scanned_barcode(bottle_id)
     row = session.execute(
         select(Bottle.bottle_id, Compound.molecular_formula)
         .join(Compound, Compound.cims_id == Bottle.cims_id)
@@ -899,6 +907,7 @@ def list_bottle_events(
     limit: int,
     offset: int,
 ) -> tuple[list[BottleEventRead], int]:
+    bottle_id = normalize_scanned_barcode(bottle_id)
     if session.get(Bottle, bottle_id) is None:
         raise ResourceNotFoundError(f"Bottle {bottle_id!r} was not found.")
     query = select(BottleEvent).where(BottleEvent.bottle_id == bottle_id)
@@ -970,7 +979,7 @@ def list_sub_locations(
     if kind is not None:
         query = query.where(SubLocation.kind == kind)
     if scanner_label is not None:
-        normalized_scanner_label = scanner_label.strip()
+        normalized_scanner_label = normalize_scanned_barcode(scanner_label)
         stored_scanner_label = func.coalesce(
             SubLocation.barcode,
             cast(SubLocation.source_storage_id, String),
@@ -1577,6 +1586,7 @@ def preview_bottle_clone(
     *,
     bottle_id: str,
 ) -> CloneBottlePreview:
+    bottle_id = normalize_scanned_barcode(bottle_id)
     source = session.get(Bottle, bottle_id)
     if source is None:
         raise InventoryOperationError(f"Bottle {bottle_id!r} was not found.")
@@ -1907,6 +1917,7 @@ def move_inventory_bottle(
     actor_user_code: str,
     required_destination_kind: str | None = None,
 ) -> BottleMoveResponse:
+    bottle_id = normalize_scanned_barcode(bottle_id)
     result = _move_with_connection(
         session,
         bottle_id=bottle_id,
@@ -2157,6 +2168,7 @@ def _lock_accepted_types(
 
 
 def _lock_bottle(session: Session, bottle_id: str) -> Bottle:
+    bottle_id = normalize_scanned_barcode(bottle_id)
     bottle = session.scalars(
         select(Bottle)
         .where(Bottle.bottle_id == bottle_id)

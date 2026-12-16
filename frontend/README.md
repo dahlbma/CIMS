@@ -42,6 +42,10 @@ The **All bottles** table shows a compound structure thumbnail for every row.
 The bottle ID is the single link to bottle details; the separate expiry and
 redundant trailing action columns are omitted from that view.
 
+The scanner workflow accepts both current barcodes and legacy labels wrapped
+with `+B` and `$`. The extra characters are removed before bottle or location
+lookup.
+
 ```bash
 npm test
 npm run lint

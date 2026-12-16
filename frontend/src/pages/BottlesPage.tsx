@@ -230,7 +230,7 @@ export function BottlesPage() {
                 update('bottle_id', event.target.value)
               }
               placeholder="e.g. B78758"
-              maxLength={64}
+              maxLength={67}
             />
           </label>
           <label className="field">

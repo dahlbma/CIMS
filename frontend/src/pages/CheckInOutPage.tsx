@@ -19,6 +19,7 @@ import type { Bottle } from '../api/types'
 import { useAuth } from '../auth/context'
 import { isAdminRole } from '../auth/roles'
 import { PageHeader } from '../components/PageHeader'
+import { normalizeScannedBarcode } from '../utils/barcode'
 import {
   playScannerSound,
   prepareScannerSounds,
@@ -77,7 +78,7 @@ export function CheckInOutPage() {
 
   async function submitScan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const scannedBarcode = scan.trim()
+    const scannedBarcode = normalizeScannedBarcode(scan)
     if (!scannedBarcode || isProcessing) return
 
     setIsProcessing(true)
@@ -240,7 +241,7 @@ export function CheckInOutPage() {
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}
-              maxLength={64}
+              maxLength={67}
               autoFocus
               disabled={isProcessing}
               required

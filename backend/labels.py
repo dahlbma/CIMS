@@ -32,6 +32,15 @@ def normalize_barcode(barcode: str) -> str:
     return normalized
 
 
+def normalize_scanned_barcode(barcode: str) -> str:
+    normalized = barcode.strip()
+    if normalized.startswith("+B") and normalized.endswith("$"):
+        unwrapped = normalized[2:-1].strip()
+        if unwrapped:
+            return unwrapped
+    return normalized
+
+
 def render_label_zpl(label: Label) -> str:
     barcode = _zpl_field_value(normalize_barcode(label.barcode))
     short_text = _zpl_field_value(label.short_text)

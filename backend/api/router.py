@@ -399,7 +399,7 @@ def add_bottles(
 
 @router.get("/bottles", response_model=Page[BottleRead])
 def bottles(
-    bottle_id: str | None = Query(default=None, min_length=1, max_length=64),
+    bottle_id: str | None = Query(default=None, min_length=1, max_length=67),
     cims_id: int | None = None,
     sub_location_id: int | None = None,
     location_id: int | None = None,
@@ -822,7 +822,7 @@ def sub_locations(
     user_code: str | None = None,
     kind: Literal["ROOM", "STORAGE", "USER"] | None = None,
     scanner_label: str | None = Query(
-        default=None, min_length=1, max_length=64
+        default=None, min_length=1, max_length=67
     ),
     bottle_id: str | None = None,
     limit: Limit = 100,

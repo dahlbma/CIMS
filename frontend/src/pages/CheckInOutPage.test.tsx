@@ -149,11 +149,11 @@ describe('CheckInOutPage', () => {
     const bottleInput = screen.getByLabelText('Bottle barcode')
     await waitFor(() => expect(bottleInput).toHaveFocus())
 
-    await user.type(bottleInput, 'B-1{enter}')
+    await user.type(bottleInput, '+BB-1${enter}')
     const locationInput = await screen.findByLabelText('Location barcode')
     expect(locationInput).toHaveFocus()
 
-    await user.type(locationInput, 'SL10{enter}')
+    await user.type(locationInput, '+BSL10${enter}')
 
     expect(
       await screen.findByText('Checked in B-1'),

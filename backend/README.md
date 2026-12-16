@@ -174,6 +174,9 @@ Basic endpoints include:
   Barcode data uses a Code 128 Subset B start immediately followed by the
   normalized database barcode; the human-readable line is generated from the
   same value so, for example, `r1712` scans and prints as `r1712`.
+- Scanner inputs accept legacy barcode labels wrapped as `+B...$`. The
+  wrapper is removed before bottle or sub-location lookup; incomplete wrappers
+  and ordinary barcode text are left unchanged.
 - `POST /api/search/structure` performs authenticated exact, substructure or
   thresholded Morgan/Tanimoto similarity search. The API performs RDKit
   fingerprint screening and graph verification; MySQL only stores the source

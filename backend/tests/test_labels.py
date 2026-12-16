@@ -4,7 +4,13 @@ from subprocess import CalledProcessError
 
 import pytest
 
-from backend.labels import Label, LabelPrintError, print_labels, render_label_zpl
+from backend.labels import (
+    Label,
+    LabelPrintError,
+    normalize_scanned_barcode,
+    print_labels,
+    render_label_zpl,
+)
 
 
 def test_label_zpl_contains_barcode_text_and_human_readable_text() -> None:
@@ -33,6 +39,26 @@ def test_label_zpl_preserves_database_barcode_casing() -> None:
     assert "^FH_^FD>:r1712^FS" in zpl
     assert "P>r1712" not in zpl
     assert "^FO15,138^A0N,18,18^FH_^FDr1712^FS" in zpl
+
+
+@pytest.mark.parametrize(
+    ("scanned", "expected"),
+    [
+        ("+B100017$", "100017"),
+        ("+Br1712$", "r1712"),
+        ("100017", "100017"),
+        ("r1712", "r1712"),
+        (" +Br1712$ ", "r1712"),
+        ("+Br1712", "+Br1712"),
+        ("r1712$", "r1712$"),
+        ("+B$", "+B$"),
+    ],
+)
+def test_normalizes_complete_legacy_barcode_wrappers(
+    scanned: str,
+    expected: str,
+) -> None:
+    assert normalize_scanned_barcode(scanned) == expected
 
 
 def test_print_labels_submits_all_zpl_to_configured_queue(monkeypatch) -> None:
