@@ -146,14 +146,20 @@ describe('CheckInOutPage', () => {
     const user = userEvent.setup()
     renderPage()
 
-    const bottleInput = screen.getByLabelText('Bottle barcode')
-    await waitFor(() => expect(bottleInput).toHaveFocus())
-
-    await user.type(bottleInput, '+BB-1${enter}')
-    const locationInput = await screen.findByLabelText('Location barcode')
-    expect(locationInput).toHaveFocus()
+    expect(
+      screen.getByRole('heading', { name: 'Scan location' }),
+    ).toBeInTheDocument()
+    const locationInput = screen.getByLabelText('Location barcode')
+    await waitFor(() => expect(locationInput).toHaveFocus())
 
     await user.type(locationInput, '+BSL10${enter}')
+    expect(
+      screen.getByRole('heading', { name: 'Scan bottle' }),
+    ).toBeInTheDocument()
+    const bottleInput = await screen.findByLabelText('Bottle barcode')
+    expect(bottleInput).toHaveFocus()
+
+    await user.type(bottleInput, '+BB-1${enter}')
 
     expect(
       await screen.findByText('Checked in B-1'),
@@ -163,9 +169,9 @@ describe('CheckInOutPage', () => {
     expect(api.checkinBottle).toHaveBeenCalledWith('B-1', 12)
     expect(playScannerSound).toHaveBeenCalledWith('success')
 
-    const nextBottleInput = screen.getByLabelText('Bottle barcode')
-    expect(nextBottleInput).toHaveValue('')
-    expect(nextBottleInput).toHaveFocus()
+    const nextLocationInput = screen.getByLabelText('Location barcode')
+    expect(nextLocationInput).toHaveValue('')
+    expect(nextLocationInput).toHaveFocus()
   })
 
   it('checks a bottle out by chemist ID and resets for the next bottle', async () => {
@@ -189,32 +195,40 @@ describe('CheckInOutPage', () => {
         name: 'Test Chemist',
         kind: 'USER',
         source_storage_id: null,
-        barcode: 'r1648',
-        user_code: 'r1648',
-        scanner_label: 'r1648',
+        barcode: 'r1696',
+        user_code: 'r1696',
+        scanner_label: 'r1696',
         accepted_location_types: [],
       }),
     )
     renderPage()
 
-    await user.type(screen.getByLabelText('Bottle barcode'), 'B-1{enter}')
     await user.type(
-      await screen.findByLabelText('Location barcode'),
-      'r1648{enter}',
+      screen.getByLabelText('Location barcode'),
+      'r1696{enter}',
+    )
+    await screen.findByLabelText('Bottle barcode')
+    expect(api.subLocationByScannerLabel).toHaveBeenCalledWith('r1696')
+    expect(api.bottle).not.toHaveBeenCalled()
+
+    await user.type(
+      screen.getByLabelText('Bottle barcode'),
+      'B-1{enter}',
     )
 
     expect(
       await screen.findByText('Checked out B-1'),
     ).toBeInTheDocument()
     expect(api.checkoutBottle).toHaveBeenCalledWith('B-1', 21)
-    expect(api.subLocationByScannerLabel).toHaveBeenCalledWith('r1648')
+    expect(api.subLocationByScannerLabel).toHaveBeenCalledWith('r1696')
+    expect(api.bottle).toHaveBeenCalledWith('B-1')
     expect(api.checkinBottle).not.toHaveBeenCalled()
     expect(playScannerSound).toHaveBeenCalledWith('success')
 
-    const nextBottleInput = screen.getByLabelText('Bottle barcode')
-    expect(nextBottleInput).toHaveValue('')
-    expect(nextBottleInput).toHaveFocus()
-    expect(nextBottleInput).not.toBeDisabled()
+    const nextLocationInput = screen.getByLabelText('Location barcode')
+    expect(nextLocationInput).toHaveValue('')
+    expect(nextLocationInput).toHaveFocus()
+    expect(nextLocationInput).not.toBeDisabled()
   })
 
   it('rejects an incompatible box, plays the failure sound, and resets', async () => {
@@ -227,10 +241,13 @@ describe('CheckInOutPage', () => {
     )
     renderPage()
 
-    await user.type(screen.getByLabelText('Bottle barcode'), 'B-1{enter}')
     await user.type(
-      await screen.findByLabelText('Location barcode'),
+      screen.getByLabelText('Location barcode'),
       'SL20{enter}',
+    )
+    await user.type(
+      await screen.findByLabelText('Bottle barcode'),
+      'B-1{enter}',
     )
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -239,6 +256,6 @@ describe('CheckInOutPage', () => {
     expect(api.checkinBottle).not.toHaveBeenCalled()
     expect(api.checkoutBottle).not.toHaveBeenCalled()
     expect(playScannerSound).toHaveBeenCalledWith('failure')
-    expect(screen.getByLabelText('Bottle barcode')).toHaveFocus()
+    expect(screen.getByLabelText('Location barcode')).toHaveFocus()
   })
 })

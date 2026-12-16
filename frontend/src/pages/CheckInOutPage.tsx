@@ -15,7 +15,7 @@ import {
   type FormEvent,
 } from 'react'
 import { api } from '../api/client'
-import type { Bottle } from '../api/types'
+import type { SubLocation } from '../api/types'
 import { useAuth } from '../auth/context'
 import { isAdminRole } from '../auth/roles'
 import { PageHeader } from '../components/PageHeader'
@@ -41,7 +41,9 @@ export function CheckInOutPage() {
   const isAdmin = isAdminRole(principal?.role)
   const inputRef = useRef<HTMLInputElement>(null)
   const [scan, setScan] = useState('')
-  const [bottle, setBottle] = useState<Bottle | null>(null)
+  const [destination, setDestination] = useState<SubLocation | null>(
+    null,
+  )
   const [isProcessing, setIsProcessing] = useState(false)
   const [feedback, setFeedback] = useState<Feedback | null>(null)
   const [soundError, setSoundError] = useState<string | null>(null)
@@ -57,7 +59,7 @@ export function CheckInOutPage() {
       inputRef.current?.focus()
       inputRef.current?.select()
     }
-  }, [bottle, isAdmin, isProcessing])
+  }, [destination, isAdmin, isProcessing])
 
   function signal(sound: ScannerSound): void {
     void playScannerSound(sound).catch(() => {
@@ -70,7 +72,7 @@ export function CheckInOutPage() {
   }
 
   function resetCycle(): void {
-    setBottle(null)
+    setDestination(null)
     setScan('')
     setFeedback(null)
     setSoundError(null)
@@ -86,14 +88,14 @@ export function CheckInOutPage() {
     setFeedback(null)
     setSoundError(null)
     try {
-      if (!bottle) {
-        const scannedBottle = await api.bottle(scannedBarcode)
-        setBottle(scannedBottle)
+      if (!destination) {
+        const scannedDestination =
+          await api.subLocationByScannerLabel(scannedBarcode)
+        setDestination(scannedDestination)
         return
       }
 
-      const destination =
-        await api.subLocationByScannerLabel(scannedBarcode)
+      const bottle = await api.bottle(scannedBarcode)
       if (
         destination.kind !== 'USER' &&
         bottle.location_type !== null &&
@@ -133,7 +135,7 @@ export function CheckInOutPage() {
       })
       signal('failure')
     } finally {
-      if (bottle) setBottle(null)
+      if (destination) setDestination(null)
       setIsProcessing(false)
     }
   }
@@ -153,26 +155,26 @@ export function CheckInOutPage() {
     )
   }
 
-  const awaitingDestination = bottle !== null
+  const awaitingBottle = destination !== null
 
   return (
     <div className="page-stack scanner-page">
       <PageHeader
         eyebrow="Store-room workflow"
         title="Check-in / Check-out"
-        description="Scan a bottle, then scan a box to check it in or a user barcode to check it out."
+        description="Scan a box or user location first, then scan the bottle to move it there."
       />
 
       <section
         className={`scanner-card ${
-          awaitingDestination
-            ? 'scanner-card--awaiting-destination'
-            : 'scanner-card--awaiting-bottle'
+          awaitingBottle
+            ? 'scanner-card--awaiting-bottle'
+            : 'scanner-card--awaiting-location'
         }`}
       >
         <div className="scanner-stage-heading" aria-live="polite">
           <div className="scanner-stage-heading__icon">
-            {awaitingDestination ? (
+            {awaitingBottle ? (
               <ArrowRightLeft size={31} aria-hidden="true" />
             ) : (
               <ScanLine size={31} aria-hidden="true" />
@@ -180,50 +182,63 @@ export function CheckInOutPage() {
           </div>
           <div>
             <span className="scanner-stage-heading__step">
-              Step {awaitingDestination ? '2' : '1'} of 2
+              Step {awaitingBottle ? '2' : '1'} of 2
             </span>
             <h2>
-              {awaitingDestination
-                ? 'Scan the location barcode'
-                : 'Scan the bottle barcode'}
+              {awaitingBottle
+                ? 'Scan bottle'
+                : 'Scan location'}
             </h2>
             <p>
-              {awaitingDestination
-                ? 'Use a box barcode to check in, or a user barcode to check out.'
-                : 'The scanner should send Enter after the barcode.'}
+              {destination
+                ? `Move the next bottle to ${destination.name}.`
+                : 'Use a box barcode to check in, or a user barcode to check out.'}
             </p>
           </div>
         </div>
 
-        {bottle && (
-          <div className="scanner-bottle">
-            <div className="scanner-bottle__identity">
-              <Barcode size={22} aria-hidden="true" />
+        {destination && (
+          <div className="scanner-location">
+            <div className="scanner-location__identity">
+              {destination.kind === 'USER' ? (
+                <UserRound size={22} aria-hidden="true" />
+              ) : (
+                <Boxes size={22} aria-hidden="true" />
+              )}
               <div>
-                <span>Bottle</span>
-                <strong className="mono">{bottle.bottle_id}</strong>
+                <span>Location barcode</span>
+                <strong className="mono">
+                  {destination.scanner_label ?? destination.barcode ?? '—'}
+                </strong>
               </div>
             </div>
-            <div className="scanner-bottle__detail">
-              <span>Compound</span>
-              <strong>{bottle.compound_name}</strong>
+            <div className="scanner-location__detail">
+              <span>Location</span>
+              <strong>{destination.name}</strong>
             </div>
-            <div className="scanner-bottle__detail">
-              <span>Current location</span>
-              <strong>{bottle.sub_location_name}</strong>
+            <div className="scanner-location__detail">
+              <span>Kind</span>
+              <strong>
+                {destination.kind === 'USER'
+                  ? 'Check-out user'
+                  : 'Check-in box'}
+              </strong>
             </div>
-            <div className="scanner-bottle__detail">
-              <span>Location type</span>
-              <strong>{bottle.location_type ?? 'Unclassified'}</strong>
+            <div className="scanner-location__detail">
+              <span>Accepted types</span>
+              <strong>
+                {destination.kind === 'USER'
+                  ? 'Any'
+                  : destination.accepted_location_types.join(', ') ||
+                    'None'}
+              </strong>
             </div>
           </div>
         )}
 
         <form className="scanner-form" onSubmit={submitScan}>
           <label htmlFor="scanner-barcode">
-            {awaitingDestination
-              ? 'Location barcode'
-              : 'Bottle barcode'}
+            {awaitingBottle ? 'Bottle barcode' : 'Location barcode'}
           </label>
           <div className="scanner-input">
             <Barcode size={25} aria-hidden="true" />
@@ -233,9 +248,9 @@ export function CheckInOutPage() {
               value={scan}
               onChange={(event) => setScan(event.target.value)}
               placeholder={
-                awaitingDestination
-                  ? 'Scan box or user barcode'
-                  : 'Scan bottle barcode'
+                awaitingBottle
+                  ? 'Scan bottle barcode'
+                  : 'Scan box or user barcode'
               }
               aria-describedby="scanner-hint"
               autoComplete="off"
@@ -253,9 +268,9 @@ export function CheckInOutPage() {
             >
               {isProcessing
                 ? 'Checking…'
-                : awaitingDestination
-                  ? 'Use location'
-                  : 'Use bottle'}
+                : awaitingBottle
+                  ? 'Use bottle'
+                  : 'Use location'}
             </button>
           </div>
           <p id="scanner-hint" className="scanner-hint">
@@ -276,7 +291,7 @@ export function CheckInOutPage() {
             <span>User barcode</span>
             <strong>Check out</strong>
           </div>
-          {bottle && (
+          {destination && (
             <button
               type="button"
               className="button button--secondary button--compact"

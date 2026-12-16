@@ -207,9 +207,9 @@ selected active CIMS user, which is retained as the audit event actor. Compound
 lists show molecular weight and support server-side MW sorting. Administrators
 can register a new compound and chemical structure directly from the catalogue.
 The **Check-in / Check-out** workspace is a focused two-scan workflow: scan a
-bottle and then a box or user barcode, with compatibility enforced by the
-server and distinct success/failure sounds before focus resets for the next
-bottle.
+box or user location and then scan a bottle, with compatibility enforced by
+the server and distinct success/failure sounds before focus resets to location
+scanning.
 The bottle list supports server-side bottle-ID search without loading the full
 register. Compound detail pages show
 the source SMILES, canonical SMILES, InChIKey and a larger structure image.

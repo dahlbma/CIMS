@@ -2244,7 +2244,7 @@ textarea:focus {
   box-shadow: var(--shadow);
 }
 
-.scanner-card--awaiting-destination {
+.scanner-card--awaiting-bottle {
   border-color: #acd6ce;
   box-shadow: 0 16px 42px rgb(22 122 114 / 12%);
 }
@@ -2295,7 +2295,7 @@ textarea:focus {
   font-size: calc(13px + var(--font-size-bump));
 }
 
-.scanner-bottle {
+.scanner-location {
   display: grid;
   grid-template-columns: 1.25fr 1.5fr 1.2fr 0.9fr;
   gap: 0;
@@ -2304,8 +2304,8 @@ textarea:focus {
   background: #f8fbfa;
 }
 
-.scanner-bottle__identity,
-.scanner-bottle__detail {
+.scanner-location__identity,
+.scanner-location__detail {
   display: flex;
   min-width: 0;
   flex-direction: column;
@@ -2314,7 +2314,7 @@ textarea:focus {
   padding-right: 20px;
 }
 
-.scanner-bottle__identity {
+.scanner-location__identity {
   flex-direction: row;
   align-items: center;
   justify-content: flex-start;
@@ -2322,12 +2322,12 @@ textarea:focus {
   color: var(--teal);
 }
 
-.scanner-bottle__identity div,
-.scanner-bottle__detail {
+.scanner-location__identity div,
+.scanner-location__detail {
   min-width: 0;
 }
 
-.scanner-bottle span {
+.scanner-location span {
   display: block;
   color: var(--subtle);
   font-size: calc(9px + var(--font-size-bump));
@@ -2336,7 +2336,7 @@ textarea:focus {
   text-transform: uppercase;
 }
 
-.scanner-bottle strong {
+.scanner-location strong {
   overflow: hidden;
   color: var(--ink);
   font-size: calc(13px + var(--font-size-bump));
@@ -2344,7 +2344,7 @@ textarea:focus {
   white-space: nowrap;
 }
 
-.scanner-bottle__identity strong {
+.scanner-location__identity strong {
   color: var(--teal-dark);
   font-size: calc(19px + var(--font-size-bump));
 }
