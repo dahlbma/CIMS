@@ -14,7 +14,7 @@ import {
   useState,
   type FormEvent,
 } from 'react'
-import { api } from '../api/client'
+import { ApiError, api } from '../api/client'
 import type { SubLocation } from '../api/types'
 import { useAuth } from '../auth/context'
 import { isAdminRole } from '../auth/roles'
@@ -95,6 +95,18 @@ export function CheckInOutPage() {
         return
       }
 
+      let nextDestination: SubLocation | null = null
+      try {
+        nextDestination =
+          await api.subLocationByScannerLabel(scannedBarcode)
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 404) throw error
+      }
+      if (nextDestination) {
+        setDestination(nextDestination)
+        return
+      }
+
       const bottle = await api.bottle(scannedBarcode)
       if (
         destination.kind !== 'USER' &&
@@ -161,7 +173,7 @@ export function CheckInOutPage() {
       <PageHeader
         eyebrow="Store-room workflow"
         title="Check-in / Check-out"
-        description="Scan a box or user location once, then scan each bottle to move it there."
+        description="Scan a box or user location, then scan bottles or another location at any time."
       />
 
       <section
@@ -185,12 +197,12 @@ export function CheckInOutPage() {
             </span>
             <h2>
               {awaitingBottle
-                ? 'Scan bottle'
+                ? 'Scan bottle or location'
                 : 'Scan location'}
             </h2>
             <p>
               {destination
-                ? `Move the next bottle to ${destination.name}.`
+                ? `Move bottles to ${destination.name}, or scan a new location.`
                 : 'Use a box barcode to check in, or a user barcode to check out.'}
             </p>
           </div>
@@ -237,7 +249,9 @@ export function CheckInOutPage() {
 
         <form className="scanner-form" onSubmit={submitScan}>
           <label htmlFor="scanner-barcode">
-            {awaitingBottle ? 'Bottle barcode' : 'Location barcode'}
+            {awaitingBottle
+              ? 'Bottle or location barcode'
+              : 'Location barcode'}
           </label>
           <div className="scanner-input">
             <Barcode size={25} aria-hidden="true" />
@@ -248,7 +262,7 @@ export function CheckInOutPage() {
               onChange={(event) => setScan(event.target.value)}
               placeholder={
                 awaitingBottle
-                  ? 'Scan bottle barcode'
+                  ? 'Scan bottle or a new location'
                   : 'Scan box or user barcode'
               }
               aria-describedby="scanner-hint"
@@ -268,7 +282,7 @@ export function CheckInOutPage() {
               {isProcessing
                 ? 'Checking…'
                 : awaitingBottle
-                  ? 'Use bottle'
+                  ? 'Use scan'
                   : 'Use location'}
             </button>
           </div>
@@ -276,7 +290,7 @@ export function CheckInOutPage() {
             Leave this field focused while working with the wireless
             scanner.{' '}
             {destination
-              ? 'The selected location stays active so you can scan the next bottle.'
+              ? 'The selected location stays active. Scan bottles to use it, or scan another location to switch.'
               : 'The next scan selects the location for the batch.'}
           </p>
         </form>

@@ -1,7 +1,7 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { api } from '../api/client'
+import { api, ApiError } from '../api/client'
 import type { Bottle, SubLocation } from '../api/types'
 import { AuthContext } from '../auth/context'
 import { renderRoute } from '../test/render'
@@ -131,8 +131,11 @@ describe('CheckInOutPage', () => {
     vi.mocked(prepareScannerSounds).mockReturnValue(undefined)
     vi.mocked(playScannerSound).mockResolvedValue(undefined)
     vi.mocked(api.bottle).mockResolvedValue(makeBottle())
-    vi.mocked(api.subLocationByScannerLabel).mockResolvedValue(
-      makeDestination(),
+    vi.mocked(api.subLocationByScannerLabel).mockImplementation(
+      async (label) => {
+        if (label === 'SL10') return makeDestination()
+        throw new ApiError(404, `Sub-location ${label} was not found.`)
+      },
     )
     vi.mocked(api.checkinBottle).mockResolvedValue(moveResult)
     vi.mocked(api.checkoutBottle).mockResolvedValue({
@@ -167,9 +170,13 @@ describe('CheckInOutPage', () => {
 
     await user.type(locationInput, '+BSL10${enter}')
     expect(
-      screen.getByRole('heading', { name: 'Scan bottle' }),
+      screen.getByRole('heading', {
+        name: 'Scan bottle or location',
+      }),
     ).toBeInTheDocument()
-    const bottleInput = await screen.findByLabelText('Bottle barcode')
+    const bottleInput = await screen.findByLabelText(
+      'Bottle or location barcode',
+    )
     expect(bottleInput).toHaveFocus()
 
     await user.type(bottleInput, '+BB-1${enter}')
@@ -182,7 +189,9 @@ describe('CheckInOutPage', () => {
     expect(api.checkinBottle).toHaveBeenCalledWith('B-1', 12)
     expect(playScannerSound).toHaveBeenCalledWith('success')
 
-    const nextBottleInput = screen.getByLabelText('Bottle barcode')
+    const nextBottleInput = screen.getByLabelText(
+      'Bottle or location barcode',
+    )
     expect(nextBottleInput).toHaveValue('')
     expect(nextBottleInput).toHaveFocus()
 
@@ -190,10 +199,12 @@ describe('CheckInOutPage', () => {
     expect(
       await screen.findByText('Checked in B-2'),
     ).toBeInTheDocument()
-    expect(api.subLocationByScannerLabel).toHaveBeenCalledTimes(1)
+    expect(api.subLocationByScannerLabel).toHaveBeenCalledTimes(3)
     expect(api.bottle).toHaveBeenNthCalledWith(2, 'B-2')
     expect(api.checkinBottle).toHaveBeenNthCalledWith(2, 'B-2', 12)
-    expect(screen.getByLabelText('Bottle barcode')).toHaveFocus()
+    expect(
+      screen.getByLabelText('Bottle or location barcode'),
+    ).toHaveFocus()
 
     await user.click(
       screen.getByRole('button', { name: 'Change location' }),
@@ -221,18 +232,26 @@ describe('CheckInOutPage', () => {
     vi.mocked(api.bottle)
       .mockResolvedValueOnce(storedBottle('B-1'))
       .mockResolvedValueOnce(storedBottle('B-2'))
-    vi.mocked(api.subLocationByScannerLabel).mockResolvedValue(
-      makeDestination({
-        id: 21,
-        location_id: 8,
-        name: 'Test Chemist',
-        kind: 'USER',
-        source_storage_id: null,
-        barcode: 'r1696',
-        user_code: 'r1696',
-        scanner_label: 'r1696',
-        accepted_location_types: [],
-      }),
+    vi.mocked(api.subLocationByScannerLabel).mockImplementation(
+      async (label) => {
+        if (label !== 'r1696') {
+          throw new ApiError(
+            404,
+            `Sub-location ${label} was not found.`,
+          )
+        }
+        return makeDestination({
+          id: 21,
+          location_id: 8,
+          name: 'Test Chemist',
+          kind: 'USER',
+          source_storage_id: null,
+          barcode: 'r1696',
+          user_code: 'r1696',
+          scanner_label: 'r1696',
+          accepted_location_types: [],
+        })
+      },
     )
     renderPage()
 
@@ -240,12 +259,12 @@ describe('CheckInOutPage', () => {
       screen.getByLabelText('Location barcode'),
       'r1696{enter}',
     )
-    await screen.findByLabelText('Bottle barcode')
+    await screen.findByLabelText('Bottle or location barcode')
     expect(api.subLocationByScannerLabel).toHaveBeenCalledWith('r1696')
     expect(api.bottle).not.toHaveBeenCalled()
 
     await user.type(
-      screen.getByLabelText('Bottle barcode'),
+      screen.getByLabelText('Bottle or location barcode'),
       'B-1{enter}',
     )
 
@@ -258,7 +277,9 @@ describe('CheckInOutPage', () => {
     expect(api.checkinBottle).not.toHaveBeenCalled()
     expect(playScannerSound).toHaveBeenCalledWith('success')
 
-    const nextBottleInput = screen.getByLabelText('Bottle barcode')
+    const nextBottleInput = screen.getByLabelText(
+      'Bottle or location barcode',
+    )
     expect(nextBottleInput).toHaveValue('')
     expect(nextBottleInput).toHaveFocus()
     expect(nextBottleInput).not.toBeDisabled()
@@ -268,20 +289,30 @@ describe('CheckInOutPage', () => {
     expect(
       await screen.findByText('Checked out B-2'),
     ).toBeInTheDocument()
-    expect(api.subLocationByScannerLabel).toHaveBeenCalledTimes(1)
+    expect(api.subLocationByScannerLabel).toHaveBeenCalledTimes(3)
     expect(api.checkoutBottle).toHaveBeenNthCalledWith(2, 'B-2', 21)
-    expect(screen.getByLabelText('Bottle barcode')).toHaveFocus()
+    expect(
+      screen.getByLabelText('Bottle or location barcode'),
+    ).toHaveFocus()
   })
 
   it('rejects an incompatible bottle and keeps the selected box active', async () => {
     const user = userEvent.setup()
-    vi.mocked(api.subLocationByScannerLabel).mockResolvedValue(
-      makeDestination({
-        name: 'Organic cabinet',
-        barcode: 'SL20',
-        scanner_label: 'SL20',
-        accepted_location_types: ['ORGANIC_COMPOUNDS'],
-      }),
+    vi.mocked(api.subLocationByScannerLabel).mockImplementation(
+      async (label) => {
+        if (label !== 'SL20') {
+          throw new ApiError(
+            404,
+            `Sub-location ${label} was not found.`,
+          )
+        }
+        return makeDestination({
+          name: 'Organic cabinet',
+          barcode: 'SL20',
+          scanner_label: 'SL20',
+          accepted_location_types: ['ORGANIC_COMPOUNDS'],
+        })
+      },
     )
     renderPage()
 
@@ -290,7 +321,7 @@ describe('CheckInOutPage', () => {
       'SL20{enter}',
     )
     await user.type(
-      await screen.findByLabelText('Bottle barcode'),
+      await screen.findByLabelText('Bottle or location barcode'),
       'B-1{enter}',
     )
 
@@ -300,7 +331,86 @@ describe('CheckInOutPage', () => {
     expect(api.checkinBottle).not.toHaveBeenCalled()
     expect(api.checkoutBottle).not.toHaveBeenCalled()
     expect(playScannerSound).toHaveBeenCalledWith('failure')
-    expect(screen.getByLabelText('Bottle barcode')).toHaveFocus()
+    expect(
+      screen.getByLabelText('Bottle or location barcode'),
+    ).toHaveFocus()
     expect(screen.getByText('SL20')).toBeInTheDocument()
+  })
+
+  it('switches locations anywhere in a bottle scan sequence', async () => {
+    const user = userEvent.setup()
+    const boxOne = makeDestination()
+    const chemist = makeDestination({
+      id: 21,
+      location_id: 8,
+      name: 'Koolmeister, Tobias',
+      kind: 'USER',
+      source_storage_id: null,
+      barcode: 'r1696',
+      user_code: 'r1696',
+      scanner_label: 'r1696',
+      accepted_location_types: [],
+    })
+    const boxTwo = makeDestination({
+      id: 22,
+      name: 'Second fridge',
+      barcode: 'SL20',
+      scanner_label: 'SL20',
+    })
+    const destinations = new Map([
+      ['SL10', boxOne],
+      ['r1696', chemist],
+      ['SL20', boxTwo],
+    ])
+    vi.mocked(api.subLocationByScannerLabel).mockImplementation(
+      async (label) => {
+        const found = destinations.get(label)
+        if (found) return found
+        throw new ApiError(404, `Sub-location ${label} was not found.`)
+      },
+    )
+    vi.mocked(api.bottle).mockImplementation(async (bottleId) =>
+      makeBottle({
+        bottle_id: bottleId,
+        sub_location_kind: 'STORAGE',
+        sub_location_name: 'Source fridge',
+        sub_location_barcode: 'SOURCE',
+        sub_location_scanner_label: 'SOURCE',
+        status: 'AVAILABLE',
+      }),
+    )
+    renderPage()
+
+    const scan = async (value: string) => {
+      const input = screen.getByLabelText(
+        screen.queryByLabelText('Location barcode')
+          ? 'Location barcode'
+          : 'Bottle or location barcode',
+      )
+      await user.type(input, `${value}{enter}`)
+    }
+
+    await scan('SL10')
+    await scan('B1')
+    await scan('B2')
+    await scan('B3')
+    await scan('r1696')
+    await scan('B4')
+    await scan('SL20')
+    await scan('B5')
+    await scan('B6')
+
+    expect(api.bottle).toHaveBeenCalledTimes(6)
+    expect(api.checkinBottle).toHaveBeenNthCalledWith(1, 'B1', 12)
+    expect(api.checkinBottle).toHaveBeenNthCalledWith(2, 'B2', 12)
+    expect(api.checkinBottle).toHaveBeenNthCalledWith(3, 'B3', 12)
+    expect(api.checkoutBottle).toHaveBeenCalledTimes(1)
+    expect(api.checkoutBottle).toHaveBeenCalledWith('B4', 21)
+    expect(api.checkinBottle).toHaveBeenNthCalledWith(4, 'B5', 22)
+    expect(api.checkinBottle).toHaveBeenNthCalledWith(5, 'B6', 22)
+    expect(api.subLocationByScannerLabel).toHaveBeenCalledTimes(9)
+    expect(
+      screen.getByLabelText('Bottle or location barcode'),
+    ).toHaveFocus()
   })
 })

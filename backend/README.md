@@ -213,7 +213,8 @@ can register a new compound and chemical structure directly from the catalogue.
 The **Check-in / Check-out** workspace is a focused two-scan workflow: scan a
 box or user location and then scan a bottle, with compatibility enforced by
 the server and distinct success/failure sounds. The selected location remains
-active for multiple bottle scans until the user explicitly changes it.
+active for multiple bottle scans. Scanning another location at any point
+switches the active location immediately.
 The bottle list supports server-side bottle-ID search without loading the full
 register. Compound detail pages show
 the source SMILES, canonical SMILES, InChIKey and a larger structure image.
