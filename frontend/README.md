@@ -13,7 +13,7 @@ username/password settings come from the repository-root `.env`. The CIMS
 frontend uses the fixed URL `http://127.0.0.1:5175`; it will report an error if
 that port is already occupied instead of silently choosing another port.
 
-Ketcher 3.21 powers the `/structure-editor` page. Use Node 24.20 or newer
+Ketcher 3.18.0 powers the `/structure-editor` page. Use Node 24.20 or newer
 when installing and building the frontend. The Ketcher UI and Indigo WASM
 worker are loaded only when the structure search page is opened; no separate
 chemistry service is required. Administrators can save valid drawings back to

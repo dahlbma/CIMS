@@ -44,14 +44,14 @@ body {
 }
 
 button,
-input,
+input:not([type='checkbox']):not([type='radio']),
 select {
   font: inherit;
 }
 
 button,
 a,
-input,
+input:not([type='checkbox']):not([type='radio']),
 select {
   -webkit-tap-highlight-color: transparent;
 }
@@ -422,7 +422,7 @@ select {
     box-shadow 140ms ease;
 }
 
-input {
+input:not([type='checkbox']):not([type='radio']) {
   width: 100%;
   padding: 9px 11px;
 }
@@ -432,11 +432,11 @@ select {
   padding: 8px 30px 8px 10px;
 }
 
-input::placeholder {
+input:not([type='checkbox']):not([type='radio'])::placeholder {
   color: #9aa6ad;
 }
 
-input:focus,
+input:not([type='checkbox']):not([type='radio']):focus,
 select:focus {
   border-color: #4aa89b;
   box-shadow: 0 0 0 3px rgb(36 145 130 / 12%);
@@ -1147,7 +1147,7 @@ select:focus {
   line-height: 1.35;
 }
 
-.checkbox-field input {
+.checkbox-field input[type='checkbox'] {
   width: 16px;
   min-height: 16px;
   margin-top: 2px;
