@@ -11,6 +11,8 @@ import type { Bottle } from '../api/types'
 import { BottlesPage } from './BottlesPage'
 import { renderRoute } from '../test/render'
 
+const NativeURL = URL
+
 vi.mock('../api/client', async (importOriginal) => {
   const original = await importOriginal<typeof import('../api/client')>()
   return {
@@ -22,6 +24,7 @@ vi.mock('../api/client', async (importOriginal) => {
       locationTypes: vi.fn(),
       allLocations: vi.fn(),
       allSubLocations: vi.fn(),
+      structureImage: vi.fn(),
     },
   }
 })
@@ -33,6 +36,7 @@ const checkedOutBottle: Bottle = {
   created_by_user_code: 'admin',
   cims_id: 321,
   compound_name: 'Test compound',
+  structure_status: 'VALID',
   inventory_registration_id: 1,
   sub_location_id: 20,
   sub_location_name: 'Bengtsson, Christoffer',
@@ -77,6 +81,18 @@ const checkedOutBottle: Bottle = {
 
 describe('BottlesPage', () => {
   beforeEach(() => {
+    vi.mocked(api.structureImage).mockResolvedValue(
+      new Blob(['<svg xmlns="http://www.w3.org/2000/svg"></svg>'], {
+        type: 'image/svg+xml',
+      }),
+    )
+    vi.stubGlobal(
+      'URL',
+      class extends NativeURL {
+        static createObjectURL = vi.fn(() => 'blob:bottle-structure')
+        static revokeObjectURL = vi.fn()
+      },
+    )
     mockedBottles.mockResolvedValue({
       items: [],
       total: 0,
@@ -183,6 +199,35 @@ describe('BottlesPage', () => {
       userName.compareDocumentPosition(barcode) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).not.toBe(0)
+  })
+
+  it('shows a structure thumbnail and only one bottle-detail link', async () => {
+    mockedBottles.mockResolvedValue({
+      items: [checkedOutBottle],
+      total: 1,
+      limit: 50,
+      offset: 0,
+    })
+
+    renderRoute(<BottlesPage />, '/bottles')
+
+    expect(
+      await screen.findByRole('img', {
+        name: 'Structure for CIMS 321',
+      }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('columnheader', { name: 'Structure' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('columnheader', { name: 'Expiry' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('link', { name: 'Open bottle B2147' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getAllByRole('link', { name: checkedOutBottle.bottle_id }),
+    ).toHaveLength(1)
   })
 
   it('restores applied filters after returning from a bottle', async () => {

@@ -752,16 +752,26 @@ def list_bottles(
         query = query.where(Bottle.expiry_date >= expiry_from)
     if expiry_to is not None:
         query = query.where(Bottle.expiry_date <= expiry_to)
+    query = query.outerjoin(
+        CompoundStructure,
+        CompoundStructure.cims_id == Bottle.cims_id,
+    )
     total = _count(session, query)
     rows = session.execute(
-        query.add_columns(_created_by_user_code())
+        query.add_columns(
+            _created_by_user_code(),
+            CompoundStructure.parse_status,
+        )
         .order_by(Bottle.bottle_id)
         .limit(limit)
         .offset(offset)
     ).unique().all()
     return [
         BottleRead.model_validate(row[0]).model_copy(
-            update={"created_by_user_code": row[1]}
+            update={
+                "created_by_user_code": row[1],
+                "structure_status": row[2] or "MISSING",
+            }
         )
         for row in rows
     ], total
@@ -769,7 +779,15 @@ def list_bottles(
 
 def get_bottle(session: Session, bottle_id: str) -> BottleRead:
     row = session.execute(
-        select(Bottle, _created_by_user_code())
+        select(
+            Bottle,
+            _created_by_user_code(),
+            CompoundStructure.parse_status,
+        )
+        .outerjoin(
+            CompoundStructure,
+            CompoundStructure.cims_id == Bottle.cims_id,
+        )
         .where(Bottle.bottle_id == bottle_id)
         .options(
             joinedload(Bottle.compound),
@@ -783,7 +801,10 @@ def get_bottle(session: Session, bottle_id: str) -> BottleRead:
     if row is None:
         raise ResourceNotFoundError(f"Bottle {bottle_id!r} was not found.")
     return BottleRead.model_validate(row[0]).model_copy(
-        update={"created_by_user_code": row[1]}
+        update={
+            "created_by_user_code": row[1],
+            "structure_status": row[2] or "MISSING",
+        }
     )
 
 

@@ -28,6 +28,7 @@ const sourceBottle: Bottle = {
   created_by_user_code: 'admin',
   cims_id: 321,
   compound_name: 'Source compound',
+  structure_status: 'VALID',
   inventory_registration_id: 8,
   sub_location_id: 12,
   sub_location_name: 'Chemistry fridge',

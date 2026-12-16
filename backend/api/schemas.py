@@ -8,6 +8,9 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 
 
 ResponseItem = TypeVar("ResponseItem")
+StructureStatus = Literal[
+    "UNPROCESSED", "VALID", "INVALID", "UNSUPPORTED", "MISSING"
+]
 
 
 class ApiModel(BaseModel):
@@ -70,9 +73,7 @@ class CompoundRead(ApiModel):
     monoisotopic_mass: Decimal | None
     bottle_count: int
     bottle_locations: list[CompoundBottleRead] = Field(default_factory=list)
-    structure_status: Literal[
-        "UNPROCESSED", "VALID", "INVALID", "UNSUPPORTED", "MISSING"
-    ]
+    structure_status: StructureStatus
     source_smiles: str | None
     canonical_smiles: str | None
     inchikey: str | None
@@ -300,6 +301,7 @@ class BottleRead(ApiModel):
     created_by_user_code: str | None = None
     cims_id: int
     compound_name: str
+    structure_status: StructureStatus = "MISSING"
     inventory_registration_id: int
     sub_location_id: int
     sub_location_name: str

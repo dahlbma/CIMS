@@ -136,7 +136,9 @@ Basic endpoints include:
 - Compounds, bottles, bottle events, locations, sub-locations and location
   types. `GET /api/sub-locations?scanner_label=...` resolves either an
   actual sub-location barcode or the storage-ID fallback used for an
-  unbarcoded storage row.
+  unbarcoded storage row. Bottle responses include the compound
+  `structure_status` used by the browser to avoid requesting unavailable
+  structure thumbnails.
 - Inventory registrations plus staged barcode-less bottle rows.
 - Compound and bottle registration for administrators.
 - Move, checkout, check-in, duplicate, discard/restore, quantity adjustment and explicit
@@ -169,6 +171,9 @@ Basic endpoints include:
   `POST /api/bottles/{bottle_id}/label` and
   `POST /api/sub-locations/{sub_location_id}/label`. The CUPS queue and
   server are configured with `CIMS_LABEL_PRINTER` and `CIMS_CUPS_SERVER`.
+  Barcode data uses a Code 128 Subset B start immediately followed by the
+  normalized database barcode; the human-readable line is generated from the
+  same value so, for example, `r1712` scans and prints as `r1712`.
 - `POST /api/search/structure` performs authenticated exact, substructure or
   thresholded Morgan/Tanimoto similarity search. The API performs RDKit
   fingerprint screening and graph verification; MySQL only stores the source
@@ -192,7 +197,9 @@ when the API runs on another port.
 
 The desktop UI provides compound and bottle search, detail pages, server-side
 bottle filters, event history, expiry/source-registration context, and a data
-quality dashboard. Discarding a bottle requires both a note and an explicitly
+quality dashboard. The all-bottles table includes each compound's structure
+thumbnail while keeping the bottle ID as its single detail link. Discarding a
+bottle requires both a note and an explicitly
 selected active CIMS user, which is retained as the audit event actor. Compound
 lists show molecular weight and support server-side MW sorting. Administrators
 can register a new compound and chemical structure directly from the catalogue.

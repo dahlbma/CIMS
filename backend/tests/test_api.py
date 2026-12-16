@@ -490,6 +490,7 @@ def test_reader_can_page_compounds_and_bottles(client: TestClient) -> None:
         bottles.json()["items"][0]["compound_name"]
         == "trans-Test compound"
     )
+    assert bottles.json()["items"][0]["structure_status"] == "VALID"
     assert bottles.json()["items"][0]["created_by_user_code"] is None
     assert bottles.json()["items"][0]["location_type"] is None
     assert bottles.json()["items"][0]["department_name"] == "CIMS test"

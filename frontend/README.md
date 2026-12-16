@@ -38,6 +38,10 @@ The **Locations** page provides a searchable, collapsible location and
 sub-location hierarchy. Bottles load on demand only when a sub-location is
 expanded, with paginated links to each bottle and compound.
 
+The **All bottles** table shows a compound structure thumbnail for every row.
+The bottle ID is the single link to bottle details; the separate expiry and
+redundant trailing action columns are omitted from that view.
+
 ```bash
 npm test
 npm run lint

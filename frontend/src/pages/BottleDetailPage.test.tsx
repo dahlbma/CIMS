@@ -66,6 +66,7 @@ const bottle: Bottle = {
   created_by_user_code: 'admin',
   cims_id: 321,
   compound_name: 'trans-Test compound',
+  structure_status: 'VALID',
   inventory_registration_id: 1,
   sub_location_id: 10,
   sub_location_name: 'A5300',

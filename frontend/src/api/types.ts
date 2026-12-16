@@ -145,6 +145,7 @@ export type Bottle = {
   created_by_user_code: string | null
   cims_id: number
   compound_name: string
+  structure_status: StructureStatus
   inventory_registration_id: number
   sub_location_id: number
   sub_location_name: string

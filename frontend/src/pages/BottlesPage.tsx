@@ -385,6 +385,9 @@ export function BottlesPage() {
           <>
             <BottleTable
               bottles={bottles.data.items}
+              showStructure
+              showExpiry={false}
+              showOpenAction={false}
               bottlesListUrl={`${location.pathname}${location.search}`}
             />
             <Pagination

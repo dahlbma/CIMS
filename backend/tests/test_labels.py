@@ -17,7 +17,7 @@ def test_label_zpl_contains_barcode_text_and_human_readable_text() -> None:
     )
 
     assert "^FO15,40^FH_^FDC7H6N2^FS" in zpl
-    assert "^FH_^FD>:P>B00040^FS" in zpl
+    assert "^FH_^FD>:B00040^FS" in zpl
     assert "^FO15,138^A0N,18,18^FH_^FDB00040^FS" in zpl
 
 
@@ -25,13 +25,14 @@ def test_label_zpl_preserves_database_barcode_casing() -> None:
     zpl = render_label_zpl(
         Label(
             kind="SUBLOCATION",
-            barcode="r6025",
+            barcode="r1712",
             short_text="Chemistry fridge",
         )
     )
 
-    assert "^FH_^FD>:P>r6025^FS" in zpl
-    assert "^FO15,138^A0N,18,18^FH_^FDr6025^FS" in zpl
+    assert "^FH_^FD>:r1712^FS" in zpl
+    assert "P>r1712" not in zpl
+    assert "^FO15,138^A0N,18,18^FH_^FDr1712^FS" in zpl
 
 
 def test_print_labels_submits_all_zpl_to_configured_queue(monkeypatch) -> None:

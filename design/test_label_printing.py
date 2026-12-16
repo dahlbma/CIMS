@@ -84,7 +84,7 @@ def label_zpl(label: LabelData) -> str:
 ^A0,25,20
 ^FO15,40^FH_^FD{short_text}^FS
 ^FT15,125^BCN,,N,N
-^FH_^FD>:P>{barcode}^FS
+^FH_^FD>:{barcode}^FS
 ^FO15,138^A0N,18,18^FH_^FD{barcode}^FS
 ^XZ
 """

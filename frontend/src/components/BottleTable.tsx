@@ -3,16 +3,23 @@ import { Link } from 'react-router-dom'
 import type { Bottle } from '../api/types'
 import { formatDate, formatQuantity } from '../utils/format'
 import { StatusBadge, TypeBadge } from './Badges'
+import { CompoundStructure } from './CompoundStructure'
 
 export function BottleTable({
   bottles,
   showCompound = true,
   showDestination = true,
+  showStructure = false,
+  showExpiry = true,
+  showOpenAction = true,
   bottlesListUrl,
 }: {
   bottles: Bottle[]
   showCompound?: boolean
   showDestination?: boolean
+  showStructure?: boolean
+  showExpiry?: boolean
+  showOpenAction?: boolean
   bottlesListUrl?: string
 }) {
   return (
@@ -21,13 +28,14 @@ export function BottleTable({
         <thead>
           <tr>
             <th>Bottle</th>
+            {showStructure && <th>Structure</th>}
             {showCompound && <th>Compound</th>}
             <th>Type</th>
             <th>Quantity</th>
             {showDestination && <th>Current location</th>}
             <th>Status</th>
-            <th>Expiry</th>
-            <th aria-label="Open bottle" />
+            {showExpiry && <th>Expiry</th>}
+            {showOpenAction && <th aria-label="Open bottle" />}
           </tr>
         </thead>
         <tbody>
@@ -45,6 +53,14 @@ export function BottleTable({
                   <span className="row-note">Temporary ID</span>
                 )}
               </td>
+              {showStructure && (
+                <td className="bottle-table__structure">
+                  <CompoundStructure
+                    cimsId={bottle.cims_id}
+                    status={bottle.structure_status}
+                  />
+                </td>
+              )}
               {showCompound && (
                 <td>
                   <Link
@@ -78,17 +94,19 @@ export function BottleTable({
               <td>
                 <StatusBadge status={bottle.status} />
               </td>
-              <td>{formatDate(bottle.expiry_date)}</td>
-              <td>
-                <Link
-                  className="table-action"
-                  to={`/bottles/${encodeURIComponent(bottle.bottle_id)}`}
-                  state={bottlesListUrl ? { bottlesListUrl } : undefined}
-                  aria-label={`Open bottle ${bottle.bottle_id}`}
-                >
-                  <ExternalLink size={16} />
-                </Link>
-              </td>
+              {showExpiry && <td>{formatDate(bottle.expiry_date)}</td>}
+              {showOpenAction && (
+                <td>
+                  <Link
+                    className="table-action"
+                    to={`/bottles/${encodeURIComponent(bottle.bottle_id)}`}
+                    state={bottlesListUrl ? { bottlesListUrl } : undefined}
+                    aria-label={`Open bottle ${bottle.bottle_id}`}
+                  >
+                    <ExternalLink size={16} />
+                  </Link>
+                </td>
+              )}
             </tr>
           ))}
         </tbody>

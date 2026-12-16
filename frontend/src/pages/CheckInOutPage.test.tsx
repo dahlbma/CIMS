@@ -43,6 +43,7 @@ function makeBottle(overrides: Partial<Bottle> = {}): Bottle {
     created_by_user_code: null,
     cims_id: 500,
     compound_name: 'Ethanol',
+    structure_status: 'VALID',
     inventory_registration_id: 42,
     sub_location_id: 21,
     sub_location_name: 'Admin',

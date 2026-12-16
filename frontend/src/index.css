@@ -617,6 +617,11 @@ select:focus {
   background: #fbfcfc;
 }
 
+.bottle-table__structure {
+  width: 70px;
+  padding-right: 8px;
+}
+
 .table-sort-button {
   display: inline-flex;
   align-items: center;

@@ -24,6 +24,7 @@ const bottle: Bottle = {
   created_by_user_code: 'admin',
   cims_id: 23,
   compound_name: 'Ethanol',
+  structure_status: 'VALID',
   inventory_registration_id: 7,
   sub_location_id: 20,
   sub_location_name: 'Chemistry fridge',

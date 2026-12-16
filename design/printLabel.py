@@ -67,7 +67,7 @@ def plate_label_zpl(plate_id: str) -> str:
 ^A0,25,20
 ^FO230,20^FD{normalized}^FS
 ^FT330,55^BCN,,N,N
-^FD>:P>{normalized}^FS
+^FD>:{normalized}^FS
 ^XZ
 """
 

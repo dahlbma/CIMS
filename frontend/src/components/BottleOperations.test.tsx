@@ -28,6 +28,7 @@ const bottle: Bottle = {
   created_by_user_code: 'admin',
   cims_id: 20,
   compound_name: 'Compound',
+  structure_status: 'VALID',
   inventory_registration_id: 8,
   sub_location_id: 10,
   sub_location_name: 'A5300',
