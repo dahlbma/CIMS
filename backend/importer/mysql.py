@@ -57,62 +57,69 @@ class InventoryImporter:
         self.engine = engine
 
     def commit(self, inventory: ParsedInventory) -> int:
+        with self.engine.begin() as connection:
+            return self.commit_in_transaction(connection, inventory)
+
+    def commit_in_transaction(
+        self,
+        connection: Connection,
+        inventory: ParsedInventory,
+    ) -> int:
         if inventory.has_errors:
             raise ImportDatabaseError(
                 f"Cannot commit inventory with {inventory.error_count} "
                 "validation errors."
             )
 
-        with self.engine.begin() as connection:
-            self._verify_schema(connection)
-            batch_id = self._insert_batch(connection, inventory)
-            self._insert_staging_rows(connection, inventory, batch_id)
+        self._verify_schema(connection)
+        batch_id = self._insert_batch(connection, inventory)
+        self._insert_staging_rows(connection, inventory, batch_id)
 
-            self._upsert_location_types(connection)
-            department_ids = self._upsert_departments(connection, inventory)
-            supplier_ids = self._upsert_suppliers(connection, inventory)
-            self._upsert_users(connection, inventory)
+        self._upsert_location_types(connection)
+        department_ids = self._upsert_departments(connection, inventory)
+        supplier_ids = self._upsert_suppliers(connection, inventory)
+        self._upsert_users(connection, inventory)
 
-            location_ids, user_hub_ids = self._upsert_locations(
-                connection,
-                inventory,
-                department_ids,
-            )
-            sub_location_ids = self._upsert_sub_locations(
-                connection,
-                inventory,
-                location_ids,
-                user_hub_ids,
-            )
-            self._upsert_compounds(connection, inventory)
-            registration_ids = self._upsert_registrations(
-                connection,
-                inventory,
-                batch_id,
-                department_ids,
-                sub_location_ids,
-            )
-            self._upsert_bottles(
-                connection,
-                inventory,
-                batch_id,
-                supplier_ids,
-                sub_location_ids,
-                registration_ids,
-            )
-            self._insert_bottle_events(
-                connection,
-                inventory,
-                sub_location_ids,
-            )
-            self._link_staging_rows(
-                connection,
-                inventory,
-                batch_id,
-                registration_ids,
-            )
-            self._complete_batch(connection, inventory, batch_id)
-            return batch_id
+        location_ids, user_hub_ids = self._upsert_locations(
+            connection,
+            inventory,
+            department_ids,
+        )
+        sub_location_ids = self._upsert_sub_locations(
+            connection,
+            inventory,
+            location_ids,
+            user_hub_ids,
+        )
+        self._upsert_compounds(connection, inventory)
+        registration_ids = self._upsert_registrations(
+            connection,
+            inventory,
+            batch_id,
+            department_ids,
+            sub_location_ids,
+        )
+        self._upsert_bottles(
+            connection,
+            inventory,
+            batch_id,
+            supplier_ids,
+            sub_location_ids,
+            registration_ids,
+        )
+        self._insert_bottle_events(
+            connection,
+            inventory,
+            sub_location_ids,
+        )
+        self._link_staging_rows(
+            connection,
+            inventory,
+            batch_id,
+            registration_ids,
+        )
+        self._complete_batch(connection, inventory, batch_id)
+        return batch_id
 
     def _verify_schema(self, connection: Connection) -> None:
         existing = set(

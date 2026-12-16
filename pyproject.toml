@@ -29,6 +29,7 @@ test = [
 cims-api = "backend.api.__main__:main"
 cims-chemistry-import = "backend.chemistry.cli:main"
 cims-import = "backend.importer.cli:main"
+cims-location-reconcile = "backend.importer.location_reconcile:main"
 
 [tool.setuptools.packages.find]
 where = ["."]

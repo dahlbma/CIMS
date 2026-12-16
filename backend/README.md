@@ -79,6 +79,42 @@ classified physical bottle placement whose type is not accepted by its
 destination. Imported unresolved bottles may retain NULL until a later
 qualifying move assigns it.
 
+## Reconcile only bottle locations
+
+When the newer CBCS export primarily changes locations and adds bottles,
+reconcile it without emptying CIMS or replaying all unchanged source rows:
+
+```bash
+.venv/bin/cims-location-reconcile \
+  import/CBCS-YEARINVENTORY_2026-12-03-123400_2026.csv \
+  import/CBCS-YEARINVENTORY_2026-12-16_2026.csv \
+  --mysql-login-path=cims
+
+.venv/bin/cims-location-reconcile \
+  import/CBCS-YEARINVENTORY_2026-12-03-123400_2026.csv \
+  import/CBCS-YEARINVENTORY_2026-12-16_2026.csv \
+  --commit --mysql-login-path=cims
+```
+
+The command is a read-only dry run unless `--commit` is supplied. It verifies
+that the previous CSV SHA-256 matches an `IMPORTED` batch, creates only missing
+target storage locations, updates existing bottle locations, and imports only
+source bottles absent from the previous snapshot in one transaction. Every
+location update receives the normal `MOVED`, `CHECKED_IN`, or `CHECKED_OUT`
+audit event. New bottles receive their normal `IMPORTED` audit event and a
+17-row reconciliation import batch. It is safe to run again: bottles already at
+the target or already imported are skipped.
+
+Apply the current Alembic head before using this command on another database:
+
+```bash
+CIMS_MYSQL_LOGIN_PATH=cims-admin .venv/bin/alembic upgrade head
+```
+
+This command intentionally does not remove bottles missing from the current
+source or update unrelated CSV metadata on existing bottles. The report lists
+unreconciled removals so they can be handled separately.
+
 ## FastAPI foundation
 
 Migrate an empty CIMS database with an appropriately privileged database user:

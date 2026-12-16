@@ -554,7 +554,12 @@ BEGIN
     IF destination_kind IS NOT NULL
        AND destination_kind <> 'USER'
        AND NEW.sub_location_id <> OLD.sub_location_id
-       AND NEW.location_type IS NULL THEN
+       AND NEW.location_type IS NULL
+       AND NOT (
+         COALESCE(@cims_source_location_sync, 0) = 1
+         AND NEW.import_batch_id IS NOT NULL
+         AND NEW.import_row_number IS NOT NULL
+       ) THEN
         SELECT COUNT(*), MAX(location_type)
           INTO accepted_type_count, sole_accepted_type
           FROM sub_location_location_types
@@ -574,6 +579,11 @@ BEGIN
        AND (
          NEW.sub_location_id <> OLD.sub_location_id
          OR OLD.location_type IS NOT NULL
+       )
+       AND NOT (
+         COALESCE(@cims_source_location_sync, 0) = 1
+         AND NEW.import_batch_id IS NOT NULL
+         AND NEW.import_row_number IS NOT NULL
        ) THEN
         SIGNAL SQLSTATE '45000'
           SET MESSAGE_TEXT = 'A classified bottle cannot become unclassified at a physical placement';
