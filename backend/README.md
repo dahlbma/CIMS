@@ -134,7 +134,9 @@ Basic endpoints include:
 - `GET /health` for unauthenticated process liveness.
 - `GET /api/health` and `GET /api/me`.
 - Compounds, bottles, bottle events, locations, sub-locations and location
-  types.
+  types. `GET /api/sub-locations?scanner_label=...` resolves either an
+  actual sub-location barcode or the storage-ID fallback used for an
+  unbarcoded storage row.
 - Inventory registrations plus staged barcode-less bottle rows.
 - Compound and bottle registration for administrators.
 - Move, checkout, check-in, duplicate, discard/restore, quantity adjustment and explicit
@@ -194,6 +196,10 @@ quality dashboard. Discarding a bottle requires both a note and an explicitly
 selected active CIMS user, which is retained as the audit event actor. Compound
 lists show molecular weight and support server-side MW sorting. Administrators
 can register a new compound and chemical structure directly from the catalogue.
+The **Check-in / Check-out** workspace is a focused two-scan workflow: scan a
+bottle and then a box or user barcode, with compatibility enforced by the
+server and distinct success/failure sounds before focus resets for the next
+bottle.
 The bottle list supports server-side bottle-ID search without loading the full
 register. Compound detail pages show
 the source SMILES, canonical SMILES, InChIKey and a larger structure image.

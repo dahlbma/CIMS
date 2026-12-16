@@ -230,6 +230,54 @@ def test_health_is_public(client: TestClient) -> None:
     assert response.json() == {"status": "ok"}
 
 
+def test_reader_finds_sub_locations_by_scanner_label(
+    client: TestClient,
+) -> None:
+    with Session(client.app.state.engine) as session:
+        location = session.scalars(
+            select(Location).where(Location.name == "A5300")
+        ).one()
+        fallback = SubLocation(
+            location=location,
+            name="Legacy box",
+            kind="STORAGE",
+            source_storage_id=37,
+            barcode=None,
+        )
+        session.add(fallback)
+        session.commit()
+        fallback_id = fallback.id
+
+    headers = {"Authorization": "Bearer reader-token"}
+    barcode_response = client.get(
+        "/api/sub-locations",
+        headers=headers,
+        params={"scanner_label": "sl10"},
+    )
+    fallback_response = client.get(
+        "/api/sub-locations",
+        headers=headers,
+        params={"scanner_label": "37"},
+    )
+    user_response = client.get(
+        "/api/sub-locations",
+        headers=headers,
+        params={"scanner_label": "R-READER"},
+    )
+
+    assert barcode_response.status_code == 200, barcode_response.text
+    assert barcode_response.json()["total"] == 1
+    assert barcode_response.json()["items"][0]["barcode"] == "SL10"
+    assert fallback_response.status_code == 200, fallback_response.text
+    assert fallback_response.json()["total"] == 1
+    assert fallback_response.json()["items"][0]["id"] == fallback_id
+    assert fallback_response.json()["items"][0]["scanner_label"] == "37"
+    assert user_response.status_code == 200, user_response.text
+    assert user_response.json()["total"] == 1
+    assert user_response.json()["items"][0]["kind"] == "USER"
+    assert user_response.json()["items"][0]["user_code"] == "r-reader"
+
+
 def test_reader_prints_bottle_and_sub_location_labels(
     client: TestClient,
     monkeypatch,

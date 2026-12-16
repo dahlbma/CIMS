@@ -439,6 +439,7 @@ export const api = {
       location_id?: number
       user_code?: string
       kind?: SubLocation['kind']
+      scanner_label?: string
       bottle_id?: string
     } = {},
   ) {
@@ -451,11 +452,35 @@ export const api = {
     location_id?: number
     user_code?: string
     kind?: SubLocation['kind']
+    scanner_label?: string
     bottle_id?: string
   } = {}) {
     return getAllPages((limit, offset) =>
       this.subLocations(limit, offset, parameters),
     )
+  },
+
+  async subLocationByScannerLabel(label: string) {
+    const scannerLabel = label.trim()
+    if (!scannerLabel) {
+      throw new ApiError(400, 'Enter a sub-location barcode.')
+    }
+    const page = await this.subLocations(2, 0, {
+      scanner_label: scannerLabel,
+    })
+    if (page.total === 0) {
+      throw new ApiError(
+        404,
+        `Sub-location ${JSON.stringify(scannerLabel)} was not found.`,
+      )
+    }
+    if (page.total > 1) {
+      throw new ApiError(
+        409,
+        `Sub-location barcode ${JSON.stringify(scannerLabel)} is not unique.`,
+      )
+    }
+    return page.items[0]
   },
 
   printSubLocationLabel(subLocationId: number) {

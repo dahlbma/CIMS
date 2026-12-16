@@ -4,6 +4,7 @@ import { AppShell } from './components/AppShell'
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { BottleDetailPage } from './pages/BottleDetailPage'
 import { BottlesPage } from './pages/BottlesPage'
+import { CheckInOutPage } from './pages/CheckInOutPage'
 import { CompoundDetailPage } from './pages/CompoundDetailPage'
 import { CompoundsPage } from './pages/CompoundsPage'
 import { CreateBottlePage } from './pages/CreateBottlePage'
@@ -45,6 +46,10 @@ export default function App() {
                 element={<CreateBottlePage />}
               />
               <Route path="/quality" element={<DataQualityPage />} />
+              <Route
+                path="/check-in-out"
+                element={<CheckInOutPage />}
+              />
               <Route path="/operations" element={<OperationsPage />} />
               <Route path="/users" element={<UsersPage />} />
               <Route

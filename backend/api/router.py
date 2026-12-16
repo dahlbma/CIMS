@@ -821,6 +821,9 @@ def sub_locations(
     location_id: int | None = None,
     user_code: str | None = None,
     kind: Literal["ROOM", "STORAGE", "USER"] | None = None,
+    scanner_label: str | None = Query(
+        default=None, min_length=1, max_length=64
+    ),
     bottle_id: str | None = None,
     limit: Limit = 100,
     offset: Offset = 0,
@@ -833,6 +836,7 @@ def sub_locations(
             location_id=location_id,
             user_code=user_code,
             kind=kind,
+            scanner_label=scanner_label,
             bottle_id=bottle_id,
             limit=limit,
             offset=offset,

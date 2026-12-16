@@ -1,4 +1,5 @@
 import {
+  ArrowRightLeft,
   FlaskConical,
   Atom,
   LayoutList,
@@ -40,6 +41,12 @@ const navItems = [
     label: 'Locations',
     icon: MapPinned,
     adminOnly: false,
+  },
+  {
+    to: '/check-in-out',
+    label: 'Check-in / Check-out',
+    icon: ArrowRightLeft,
+    adminOnly: true,
   },
   {
     to: '/operations',

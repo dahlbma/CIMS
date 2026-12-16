@@ -51,6 +51,9 @@ describe('AppShell navigation', () => {
       navigation.getByRole('link', { name: 'Operations' }),
     ).toBeInTheDocument()
     expect(
+      navigation.getByRole('link', { name: 'Check-in / Check-out' }),
+    ).toBeInTheDocument()
+    expect(
       navigation.getByRole('link', { name: 'User management' }),
     ).toBeInTheDocument()
     expect(screen.getByText('Superuser')).toBeInTheDocument()

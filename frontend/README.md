@@ -28,6 +28,12 @@ provide compatible moves, checkout/check-in, quantity adjustment, explicit
 location-type changes and discard/restore; every action records a mandatory
 server-side audit event where required.
 
+Administrators also have a **Check-in / Check-out** scanner workspace. It keeps
+the barcode field focused through a two-scan cycle: scan a bottle, then scan a
+box to check it in or a user barcode to check it out. Successful and failed
+transactions play distinct sounds, and the field resets to bottle scanning
+after every result.
+
 The **Locations** page provides a searchable, collapsible location and
 sub-location hierarchy. Bottles load on demand only when a sub-location is
 expanded, with paginated links to each bottle and compound.

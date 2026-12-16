@@ -5,7 +5,7 @@ from decimal import Decimal, InvalidOperation
 from itertools import chain
 from typing import Any, Literal
 
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import Select, String, cast, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
 
@@ -919,6 +919,7 @@ def list_sub_locations(
     location_id: int | None,
     user_code: str | None,
     kind: str | None,
+    scanner_label: str | None,
     bottle_id: str | None,
     limit: int,
     offset: int,
@@ -947,6 +948,16 @@ def list_sub_locations(
         query = query.where(SubLocation.user_code == user_code)
     if kind is not None:
         query = query.where(SubLocation.kind == kind)
+    if scanner_label is not None:
+        normalized_scanner_label = scanner_label.strip()
+        stored_scanner_label = func.coalesce(
+            SubLocation.barcode,
+            cast(SubLocation.source_storage_id, String),
+        )
+        query = query.where(
+            func.lower(stored_scanner_label)
+            == normalized_scanner_label.lower()
+        )
     if bottle_id is not None:
         bottle = session.get(Bottle, bottle_id)
         if bottle is None:

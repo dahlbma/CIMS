@@ -1,0 +1,243 @@
+import { screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { api } from '../api/client'
+import type { Bottle, SubLocation } from '../api/types'
+import { AuthContext } from '../auth/context'
+import { renderRoute } from '../test/render'
+import {
+  playScannerSound,
+  prepareScannerSounds,
+} from '../utils/scannerAudio'
+import { CheckInOutPage } from './CheckInOutPage'
+
+vi.mock('../api/client', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../api/client')>()
+  return {
+    ...original,
+    api: {
+      ...original.api,
+      bottle: vi.fn(),
+      subLocationByScannerLabel: vi.fn(),
+      checkoutBottle: vi.fn(),
+      checkinBottle: vi.fn(),
+    },
+  }
+})
+
+vi.mock('../utils/scannerAudio', () => ({
+  prepareScannerSounds: vi.fn(),
+  playScannerSound: vi.fn(),
+}))
+
+const authValue = {
+  principal: { user_code: 'admin', role: 'ADMIN' as const },
+  isCheckingSession: false,
+  signIn: vi.fn(),
+  signOut: vi.fn(),
+}
+
+function makeBottle(overrides: Partial<Bottle> = {}): Bottle {
+  return {
+    bottle_id: 'B-1',
+    created_by_user_code: null,
+    cims_id: 500,
+    compound_name: 'Ethanol',
+    inventory_registration_id: 42,
+    sub_location_id: 21,
+    sub_location_name: 'Admin',
+    sub_location_kind: 'USER',
+    sub_location_barcode: 'r-admin',
+    sub_location_scanner_label: 'r-admin',
+    location_type: 'FRIDGE',
+    quantity_value: '250',
+    quantity_unit: 'ml',
+    normalized_quantity_value: '250',
+    normalized_quantity_unit: 'ml',
+    item_count: 1,
+    supplier_id: null,
+    supplier_name: null,
+    purchaser_reference: null,
+    article_number: null,
+    concentration: null,
+    package_size: null,
+    package_unit: null,
+    quality: null,
+    batch_number: null,
+    expiry_raw: null,
+    expiry_date: null,
+    free_text: null,
+    import_country: null,
+    status: 'CHECKED_OUT',
+    is_placeholder_id: false,
+    discarded_at: null,
+    discard_reason: null,
+    location_id: 8,
+    location_name: 'Users CIMS',
+    user_code: 'admin',
+    source_year: 2026,
+    source_inventory_id: 1001,
+    department_id: 7,
+    department_name: 'CBCS',
+    registration_local_name: null,
+    registration_comment: null,
+    created_at: '2026-12-16T07:00:00Z',
+    updated_at: '2026-12-16T07:00:00Z',
+    ...overrides,
+  }
+}
+
+function makeDestination(
+  overrides: Partial<SubLocation> = {},
+): SubLocation {
+  return {
+    id: 12,
+    location_id: 4,
+    name: 'Chemistry fridge',
+    kind: 'STORAGE',
+    source_storage_id: 10,
+    source_room_id: null,
+    barcode: 'SL10',
+    user_code: null,
+    scanner_label: 'SL10',
+    accepted_location_types: ['FRIDGE'],
+    is_active: true,
+    ...overrides,
+  }
+}
+
+const moveResult = {
+  bottle_id: 'B-1',
+  from_sub_location_id: 21,
+  to_sub_location_id: 12,
+  previous_location_type: 'FRIDGE',
+  new_location_type: 'FRIDGE',
+  location_type_was_assigned: false,
+}
+
+function renderPage() {
+  return renderRoute(
+    <AuthContext.Provider value={authValue}>
+      <CheckInOutPage />
+    </AuthContext.Provider>,
+    '/check-in-out',
+  )
+}
+
+describe('CheckInOutPage', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(prepareScannerSounds).mockReturnValue(undefined)
+    vi.mocked(playScannerSound).mockResolvedValue(undefined)
+    vi.mocked(api.bottle).mockResolvedValue(makeBottle())
+    vi.mocked(api.subLocationByScannerLabel).mockResolvedValue(
+      makeDestination(),
+    )
+    vi.mocked(api.checkinBottle).mockResolvedValue(moveResult)
+    vi.mocked(api.checkoutBottle).mockResolvedValue({
+      ...moveResult,
+      from_sub_location_id: 12,
+      to_sub_location_id: 21,
+    })
+  })
+
+  it('checks a scanned bottle into a compatible box and resets focus', async () => {
+    const user = userEvent.setup()
+    renderPage()
+
+    const bottleInput = screen.getByLabelText('Bottle barcode')
+    await waitFor(() => expect(bottleInput).toHaveFocus())
+
+    await user.type(bottleInput, 'B-1{enter}')
+    const locationInput = await screen.findByLabelText('Location barcode')
+    expect(locationInput).toHaveFocus()
+
+    await user.type(locationInput, 'SL10{enter}')
+
+    expect(
+      await screen.findByText('Checked in B-1'),
+    ).toBeInTheDocument()
+    expect(api.bottle).toHaveBeenCalledWith('B-1')
+    expect(api.subLocationByScannerLabel).toHaveBeenCalledWith('SL10')
+    expect(api.checkinBottle).toHaveBeenCalledWith('B-1', 12)
+    expect(playScannerSound).toHaveBeenCalledWith('success')
+
+    const nextBottleInput = screen.getByLabelText('Bottle barcode')
+    expect(nextBottleInput).toHaveValue('')
+    expect(nextBottleInput).toHaveFocus()
+  })
+
+  it('checks a bottle out by chemist ID and resets for the next bottle', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.bottle).mockResolvedValue(
+      makeBottle({
+        sub_location_id: 12,
+        sub_location_name: 'Chemistry fridge',
+        sub_location_kind: 'STORAGE',
+        sub_location_barcode: 'SL10',
+        sub_location_scanner_label: 'SL10',
+        status: 'AVAILABLE',
+        location_name: 'A5300',
+        user_code: null,
+      }),
+    )
+    vi.mocked(api.subLocationByScannerLabel).mockResolvedValue(
+      makeDestination({
+        id: 21,
+        location_id: 8,
+        name: 'Test Chemist',
+        kind: 'USER',
+        source_storage_id: null,
+        barcode: 'r1648',
+        user_code: 'r1648',
+        scanner_label: 'r1648',
+        accepted_location_types: [],
+      }),
+    )
+    renderPage()
+
+    await user.type(screen.getByLabelText('Bottle barcode'), 'B-1{enter}')
+    await user.type(
+      await screen.findByLabelText('Location barcode'),
+      'r1648{enter}',
+    )
+
+    expect(
+      await screen.findByText('Checked out B-1'),
+    ).toBeInTheDocument()
+    expect(api.checkoutBottle).toHaveBeenCalledWith('B-1', 21)
+    expect(api.subLocationByScannerLabel).toHaveBeenCalledWith('r1648')
+    expect(api.checkinBottle).not.toHaveBeenCalled()
+    expect(playScannerSound).toHaveBeenCalledWith('success')
+
+    const nextBottleInput = screen.getByLabelText('Bottle barcode')
+    expect(nextBottleInput).toHaveValue('')
+    expect(nextBottleInput).toHaveFocus()
+    expect(nextBottleInput).not.toBeDisabled()
+  })
+
+  it('rejects an incompatible box, plays the failure sound, and resets', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.subLocationByScannerLabel).mockResolvedValue(
+      makeDestination({
+        name: 'Organic cabinet',
+        accepted_location_types: ['ORGANIC_COMPOUNDS'],
+      }),
+    )
+    renderPage()
+
+    await user.type(screen.getByLabelText('Bottle barcode'), 'B-1{enter}')
+    await user.type(
+      await screen.findByLabelText('Location barcode'),
+      'SL20{enter}',
+    )
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /Wrong location/,
+    )
+    expect(api.checkinBottle).not.toHaveBeenCalled()
+    expect(api.checkoutBottle).not.toHaveBeenCalled()
+    expect(playScannerSound).toHaveBeenCalledWith('failure')
+    expect(screen.getByLabelText('Bottle barcode')).toHaveFocus()
+  })
+})
