@@ -544,11 +544,18 @@ def _compound_bottle_locations_by_id(
         select(
             Bottle.cims_id,
             Bottle.bottle_id,
-            SubLocation.name.label("sub_location_name"),
+            func.coalesce(
+                User.display_name,
+                SubLocation.name,
+            ).label("sub_location_name"),
         )
         .join(
             SubLocation,
             SubLocation.id == Bottle.sub_location_id,
+        )
+        .outerjoin(
+            User,
+            User.user_code == SubLocation.user_code,
         )
         .where(Bottle.cims_id.in_(cims_ids))
         .order_by(Bottle.cims_id, Bottle.bottle_id)
@@ -701,7 +708,10 @@ def list_bottles(
         select(Bottle)
         .options(
             joinedload(Bottle.compound),
-            joinedload(Bottle.sub_location).joinedload(SubLocation.location),
+            joinedload(Bottle.sub_location).options(
+                joinedload(SubLocation.location),
+                joinedload(SubLocation.user),
+            ),
             joinedload(Bottle.inventory_registration).joinedload(
                 InventoryRegistration.department
             ),
@@ -798,7 +808,10 @@ def get_bottle(session: Session, bottle_id: str) -> BottleRead:
         .where(Bottle.bottle_id == bottle_id)
         .options(
             joinedload(Bottle.compound),
-            joinedload(Bottle.sub_location).joinedload(SubLocation.location),
+            joinedload(Bottle.sub_location).options(
+                joinedload(SubLocation.location),
+                joinedload(SubLocation.user),
+            ),
             joinedload(Bottle.inventory_registration).joinedload(
                 InventoryRegistration.department
             ),
@@ -865,7 +878,7 @@ def print_sub_location_label(
         select(SubLocation).where(
             SubLocation.id == sub_location_id,
             SubLocation.is_active.is_(True),
-        )
+        ).options(joinedload(SubLocation.user))
     ).first()
     if sub_location is None:
         raise ResourceNotFoundError(
@@ -882,7 +895,7 @@ def print_sub_location_label(
         raise LabelOperationError(
             f"Sub-location {sub_location_id} has an invalid barcode."
         ) from exc
-    name = str(sub_location.name).strip()
+    name = str(sub_location.display_name).strip()
     if not name:
         raise LabelOperationError(
             f"Sub-location {sub_location_id} has no name to print."
@@ -970,7 +983,14 @@ def list_sub_locations(
                 ),
             ),
         )
-        .options(selectinload(SubLocation.accepted_types))
+        .outerjoin(
+            User,
+            User.user_code == SubLocation.user_code,
+        )
+        .options(
+            selectinload(SubLocation.accepted_types),
+            joinedload(SubLocation.user),
+        )
     )
     if location_id is not None:
         query = query.where(SubLocation.location_id == location_id)
@@ -1009,11 +1029,20 @@ def list_sub_locations(
             )
     total = _count(session, query)
     rows = session.scalars(
-        query.order_by(SubLocation.kind, SubLocation.name, SubLocation.id)
+        query.order_by(
+            SubLocation.kind,
+            func.coalesce(User.display_name, SubLocation.name),
+            SubLocation.id,
+        )
         .limit(limit)
         .offset(offset)
     ).unique().all()
-    return [SubLocationRead.model_validate(row) for row in rows], total
+    return [
+        SubLocationRead.model_validate(row).model_copy(
+            update={"name": row.display_name}
+        )
+        for row in rows
+    ], total
 
 
 def list_location_types(session: Session) -> list[LocationTypeRead]:

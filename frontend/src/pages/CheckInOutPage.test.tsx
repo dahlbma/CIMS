@@ -142,8 +142,21 @@ describe('CheckInOutPage', () => {
     })
   })
 
-  it('checks a scanned bottle into a compatible box and resets focus', async () => {
+  it('keeps a box selected for multiple bottle scans', async () => {
     const user = userEvent.setup()
+    vi.mocked(api.bottle)
+      .mockResolvedValueOnce(makeBottle())
+      .mockResolvedValueOnce(
+        makeBottle({
+          bottle_id: 'B-2',
+          compound_name: 'Acetone',
+        }),
+      )
+    vi.mocked(api.checkinBottle).mockResolvedValueOnce(moveResult)
+      .mockResolvedValueOnce({
+        ...moveResult,
+        bottle_id: 'B-2',
+      })
     renderPage()
 
     expect(
@@ -169,15 +182,33 @@ describe('CheckInOutPage', () => {
     expect(api.checkinBottle).toHaveBeenCalledWith('B-1', 12)
     expect(playScannerSound).toHaveBeenCalledWith('success')
 
-    const nextLocationInput = screen.getByLabelText('Location barcode')
-    expect(nextLocationInput).toHaveValue('')
-    expect(nextLocationInput).toHaveFocus()
+    const nextBottleInput = screen.getByLabelText('Bottle barcode')
+    expect(nextBottleInput).toHaveValue('')
+    expect(nextBottleInput).toHaveFocus()
+
+    await user.type(nextBottleInput, 'B-2{enter}')
+    expect(
+      await screen.findByText('Checked in B-2'),
+    ).toBeInTheDocument()
+    expect(api.subLocationByScannerLabel).toHaveBeenCalledTimes(1)
+    expect(api.bottle).toHaveBeenNthCalledWith(2, 'B-2')
+    expect(api.checkinBottle).toHaveBeenNthCalledWith(2, 'B-2', 12)
+    expect(screen.getByLabelText('Bottle barcode')).toHaveFocus()
+
+    await user.click(
+      screen.getByRole('button', { name: 'Change location' }),
+    )
+    expect(screen.getByLabelText('Location barcode')).toHaveFocus()
+    expect(
+      screen.getByRole('heading', { name: 'Scan location' }),
+    ).toBeInTheDocument()
   })
 
-  it('checks a bottle out by chemist ID and resets for the next bottle', async () => {
+  it('checks out bottles to the same chemist until the location is changed', async () => {
     const user = userEvent.setup()
-    vi.mocked(api.bottle).mockResolvedValue(
+    const storedBottle = (bottleId: string) =>
       makeBottle({
+        bottle_id: bottleId,
         sub_location_id: 12,
         sub_location_name: 'Chemistry fridge',
         sub_location_kind: 'STORAGE',
@@ -186,8 +217,10 @@ describe('CheckInOutPage', () => {
         status: 'AVAILABLE',
         location_name: 'A5300',
         user_code: null,
-      }),
-    )
+      })
+    vi.mocked(api.bottle)
+      .mockResolvedValueOnce(storedBottle('B-1'))
+      .mockResolvedValueOnce(storedBottle('B-2'))
     vi.mocked(api.subLocationByScannerLabel).mockResolvedValue(
       makeDestination({
         id: 21,
@@ -225,17 +258,28 @@ describe('CheckInOutPage', () => {
     expect(api.checkinBottle).not.toHaveBeenCalled()
     expect(playScannerSound).toHaveBeenCalledWith('success')
 
-    const nextLocationInput = screen.getByLabelText('Location barcode')
-    expect(nextLocationInput).toHaveValue('')
-    expect(nextLocationInput).toHaveFocus()
-    expect(nextLocationInput).not.toBeDisabled()
+    const nextBottleInput = screen.getByLabelText('Bottle barcode')
+    expect(nextBottleInput).toHaveValue('')
+    expect(nextBottleInput).toHaveFocus()
+    expect(nextBottleInput).not.toBeDisabled()
+    expect(screen.getByText('r1696')).toBeInTheDocument()
+
+    await user.type(nextBottleInput, 'B-2{enter}')
+    expect(
+      await screen.findByText('Checked out B-2'),
+    ).toBeInTheDocument()
+    expect(api.subLocationByScannerLabel).toHaveBeenCalledTimes(1)
+    expect(api.checkoutBottle).toHaveBeenNthCalledWith(2, 'B-2', 21)
+    expect(screen.getByLabelText('Bottle barcode')).toHaveFocus()
   })
 
-  it('rejects an incompatible box, plays the failure sound, and resets', async () => {
+  it('rejects an incompatible bottle and keeps the selected box active', async () => {
     const user = userEvent.setup()
     vi.mocked(api.subLocationByScannerLabel).mockResolvedValue(
       makeDestination({
         name: 'Organic cabinet',
+        barcode: 'SL20',
+        scanner_label: 'SL20',
         accepted_location_types: ['ORGANIC_COMPOUNDS'],
       }),
     )
@@ -256,6 +300,7 @@ describe('CheckInOutPage', () => {
     expect(api.checkinBottle).not.toHaveBeenCalled()
     expect(api.checkoutBottle).not.toHaveBeenCalled()
     expect(playScannerSound).toHaveBeenCalledWith('failure')
-    expect(screen.getByLabelText('Location barcode')).toHaveFocus()
+    expect(screen.getByLabelText('Bottle barcode')).toHaveFocus()
+    expect(screen.getByText('SL20')).toBeInTheDocument()
   })
 })

@@ -31,8 +31,9 @@ server-side audit event where required.
 Administrators also have a **Check-in / Check-out** scanner workspace. It keeps
 the barcode field focused through a two-scan cycle: scan a box or user
 location, then scan a bottle to move it there. Successful and failed
-transactions play distinct sounds, and the field resets to location scanning
-after every result.
+transactions play distinct sounds. The selected box or user remains active so
+multiple bottles can be processed; **Change location** returns the field to
+location scanning.
 
 The **Locations** page provides a searchable, collapsible location and
 sub-location hierarchy. Bottles load on demand only when a sub-location is

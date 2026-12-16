@@ -293,6 +293,12 @@ class SubLocation(Base):
         return None
 
     @property
+    def display_name(self) -> str:
+        if self.kind == "USER" and self.user is not None:
+            return self.user.display_name
+        return self.name
+
+    @property
     def accepted_location_types(self) -> list[str]:
         return sorted(item.location_type for item in self.accepted_types)
 
@@ -666,7 +672,7 @@ class Bottle(Base):
 
     @property
     def sub_location_name(self) -> str:
-        return self.sub_location.name
+        return self.sub_location.display_name
 
     @property
     def sub_location_kind(self) -> str:

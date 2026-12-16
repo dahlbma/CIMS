@@ -300,6 +300,37 @@ def test_scanner_normalizes_legacy_bottle_and_location_wrappers(
     assert location_response.json()["items"][0]["user_code"] == "r-reader"
 
 
+def test_user_sub_location_uses_canonical_user_display_name(
+    client: TestClient,
+) -> None:
+    with Session(client.app.state.engine) as session:
+        sub_location = session.scalars(
+            select(SubLocation).where(SubLocation.user_code == "r-reader")
+        ).one()
+        sub_location.name = "Reder"
+        bottle = session.get(Bottle, "B500")
+        assert bottle is not None
+        bottle.sub_location_id = sub_location.id
+        session.commit()
+
+    response = client.get(
+        "/api/sub-locations",
+        headers={"Authorization": "Bearer reader-token"},
+        params={"scanner_label": "r-reader"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["total"] == 1
+    assert response.json()["items"][0]["name"] == "Reader"
+
+    bottle_response = client.get(
+        "/api/bottles/B500",
+        headers={"Authorization": "Bearer reader-token"},
+    )
+    assert bottle_response.status_code == 200, bottle_response.text
+    assert bottle_response.json()["sub_location_name"] == "Reader"
+
+
 def test_reader_prints_bottle_and_sub_location_labels(
     client: TestClient,
     monkeypatch,
@@ -311,6 +342,14 @@ def test_reader_prints_bottle_and_sub_location_labels(
 
     monkeypatch.setattr("backend.api.services.print_labels", fake_print)
     headers = {"Authorization": "Bearer reader-token"}
+
+    with Session(client.app.state.engine) as session:
+        reader_location = session.scalars(
+            select(SubLocation).where(SubLocation.user_code == "r-reader")
+        ).one()
+        reader_location_id = reader_location.id
+        reader_location.name = "Reder"
+        session.commit()
 
     bottle_response = client.post(
         "/api/bottles/B500/label",
@@ -325,6 +364,10 @@ def test_reader_prints_bottle_and_sub_location_labels(
     )
     sub_location_response = client.post(
         f"/api/sub-locations/{fridge['id']}/label",
+        headers=headers,
+    )
+    user_location_response = client.post(
+        f"/api/sub-locations/{reader_location_id}/label",
         headers=headers,
     )
 
@@ -344,9 +387,14 @@ def test_reader_prints_bottle_and_sub_location_labels(
         "short_text": "Chemistry fridge",
         "printer": "HD-ZD421t",
     }
+    assert user_location_response.status_code == 200, (
+        user_location_response.text
+    )
+    assert user_location_response.json()["short_text"] == "Reader"
     assert [(label.kind, label.barcode) for labels, _ in submitted for label in labels] == [
         ("BOTTLE", "B500"),
         ("SUBLOCATION", "SL10"),
+        ("SUBLOCATION", "r-reader"),
     ]
     assert all(
         kwargs

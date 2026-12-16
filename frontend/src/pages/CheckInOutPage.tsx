@@ -71,7 +71,7 @@ export function CheckInOutPage() {
     })
   }
 
-  function resetCycle(): void {
+  function changeLocation(): void {
     setDestination(null)
     setScan('')
     setFeedback(null)
@@ -135,7 +135,6 @@ export function CheckInOutPage() {
       })
       signal('failure')
     } finally {
-      if (destination) setDestination(null)
       setIsProcessing(false)
     }
   }
@@ -162,7 +161,7 @@ export function CheckInOutPage() {
       <PageHeader
         eyebrow="Store-room workflow"
         title="Check-in / Check-out"
-        description="Scan a box or user location first, then scan the bottle to move it there."
+        description="Scan a box or user location once, then scan each bottle to move it there."
       />
 
       <section
@@ -275,8 +274,10 @@ export function CheckInOutPage() {
           </div>
           <p id="scanner-hint" className="scanner-hint">
             Leave this field focused while working with the wireless
-            scanner. It is ready again after every completed or failed
-            transaction.
+            scanner.{' '}
+            {destination
+              ? 'The selected location stays active so you can scan the next bottle.'
+              : 'The next scan selects the location for the batch.'}
           </p>
         </form>
 
@@ -295,11 +296,11 @@ export function CheckInOutPage() {
             <button
               type="button"
               className="button button--secondary button--compact"
-              onClick={resetCycle}
+              onClick={changeLocation}
               disabled={isProcessing}
             >
               <RotateCcw size={15} />
-              Cancel this scan
+              Change location
             </button>
           )}
         </div>

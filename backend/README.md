@@ -177,6 +177,10 @@ Basic endpoints include:
 - Scanner inputs accept legacy barcode labels wrapped as `+B...$`. The
   wrapper is removed before bottle or sub-location lookup; incomplete wrappers
   and ordinary barcode text are left unchanged.
+- `users.display_name` is the canonical full name. `sub_locations.name` is a
+  duplicated physical-location label and may contain an older spelling for a
+  `USER` row; API responses and user-location labels use the linked user's
+  `display_name` instead.
 - `POST /api/search/structure` performs authenticated exact, substructure or
   thresholded Morgan/Tanimoto similarity search. The API performs RDKit
   fingerprint screening and graph verification; MySQL only stores the source
@@ -208,8 +212,8 @@ lists show molecular weight and support server-side MW sorting. Administrators
 can register a new compound and chemical structure directly from the catalogue.
 The **Check-in / Check-out** workspace is a focused two-scan workflow: scan a
 box or user location and then scan a bottle, with compatibility enforced by
-the server and distinct success/failure sounds before focus resets to location
-scanning.
+the server and distinct success/failure sounds. The selected location remains
+active for multiple bottle scans until the user explicitly changes it.
 The bottle list supports server-side bottle-ID search without loading the full
 register. Compound detail pages show
 the source SMILES, canonical SMILES, InChIKey and a larger structure image.
