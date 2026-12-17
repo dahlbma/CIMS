@@ -300,4 +300,70 @@ describe('BottleOperations', () => {
     )
     expect(api.cloneBottle).not.toHaveBeenCalled()
   })
+
+  it('explains the checkout-first workflow when the location only accepts the current type', async () => {
+    renderRoute(
+      <AuthContext.Provider value={authValue}>
+        <BottleOperations bottle={bottle} onChanged={vi.fn()} />
+      </AuthContext.Provider>,
+    )
+
+    const heading = await screen.findByRole('heading', {
+      name: 'Change location type',
+    })
+    const panel = heading.closest('.operation-panel')
+    if (!panel) throw new Error('Classification panel was not rendered.')
+    const form = within(panel as HTMLElement)
+
+    expect(form.queryByLabelText('New type')).not.toBeInTheDocument()
+    expect(
+      form.getByText(
+        /This location only accepts Fridge\. Check the bottle out to a person to reclassify it/,
+      ),
+    ).toBeInTheDocument()
+    expect(form.getByRole('button', { name: 'Change type' })).toBeDisabled()
+  })
+
+  it('offers every other type while the bottle is checked out to a person', async () => {
+    vi.mocked(api.locationTypes).mockResolvedValue([
+      {
+        code: 'FRIDGE',
+        display_name: 'Fridge',
+        source_label_sv: 'Kyl',
+        is_active: true,
+      },
+      {
+        code: 'ACIDS',
+        display_name: 'Acids',
+        source_label_sv: 'Syror',
+        is_active: true,
+      },
+    ])
+    const checkedOut: Bottle = {
+      ...bottle,
+      sub_location_id: 22,
+      sub_location_name: 'Administrator',
+      sub_location_kind: 'USER',
+      user_code: 'admin',
+    }
+    renderRoute(
+      <AuthContext.Provider value={authValue}>
+        <BottleOperations bottle={checkedOut} onChanged={vi.fn()} />
+      </AuthContext.Provider>,
+    )
+
+    const heading = await screen.findByRole('heading', {
+      name: 'Change location type',
+    })
+    const panel = heading.closest('.operation-panel')
+    if (!panel) throw new Error('Classification panel was not rendered.')
+    const form = within(panel as HTMLElement)
+    const select = form.getByLabelText('New type')
+
+    expect(select).toBeEnabled()
+    expect(form.getByRole('option', { name: 'Acids' })).toBeInTheDocument()
+    expect(
+      form.queryByRole('option', { name: 'Fridge' }),
+    ).not.toBeInTheDocument()
+  })
 })

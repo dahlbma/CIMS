@@ -84,6 +84,16 @@ export function BottleOperations({
   const classificationChoices = compatibleClassificationChoices.filter(
     (type) => type.code !== bottle.location_type,
   )
+  const reclassificationHint =
+    currentDestination?.kind === 'USER'
+      ? 'There is no other active location type to assign.'
+      : bottle.location_type
+        ? `This location only accepts ${
+            metadata.data?.locationTypes.find(
+              (type) => type.code === bottle.location_type,
+            )?.display_name ?? bottle.location_type
+          }. Check the bottle out to a person to reclassify it: a checked-out bottle can be given any type, and it can then only be checked in at a location that accepts the new type.`
+        : 'This location accepts no known type.'
 
   if (!isAdmin) return null
   if (metadata.isLoading) {
@@ -387,26 +397,27 @@ export function BottleOperations({
             <Tag size={18} />
             <h3>Change location type</h3>
           </div>
-          <label className="field">
-            <span>New type</span>
-            <select
-              value={classification}
-              onChange={(event) => setClassification(event.target.value)}
-              required
-              disabled={!classificationChoices.length}
-            >
-              <option value="">
-                {classificationChoices.length
-                  ? 'Select a compatible type'
-                  : 'No compatible classification'}
-              </option>
-              {classificationChoices.map((type) => (
-                <option key={type.code} value={type.code}>
-                  {type.display_name}
-                </option>
-              ))}
-            </select>
-          </label>
+          {classificationChoices.length ? (
+            <label className="field">
+              <span>New type</span>
+              <select
+                value={classification}
+                onChange={(event) => setClassification(event.target.value)}
+                required
+              >
+                <option value="">Select a compatible type</option>
+                {classificationChoices.map((type) => (
+                  <option key={type.code} value={type.code}>
+                    {type.display_name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <p className="operation-panel__note">
+              {reclassificationHint}
+            </p>
+          )}
           <label className="field">
             <span>Mandatory reason</span>
             <textarea
