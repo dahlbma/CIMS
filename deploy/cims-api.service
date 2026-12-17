@@ -9,6 +9,9 @@ Restart=on-failure
 RestartSec=3
 # All settings (port, DB login path, UI login) come from the
 # repository-root .env, which cims-api loads automatically.
+# uvicorn access + app logs to a file.
+StandardOutput=append:/home/mats.dahlberg/GitHub/CIMS/logs/cims-api.log
+StandardError=inherit
 
 [Install]
 WantedBy=default.target

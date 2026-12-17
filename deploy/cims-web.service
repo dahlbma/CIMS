@@ -13,6 +13,9 @@ Environment=CIMS_WEB_PORT=8086
 Environment=CIMS_API_TARGET=http://127.0.0.1:8000
 # Also serves the app under the /CIMS prefix (Apache reverse proxy).
 Environment=CIMS_WEB_STRIP_PREFIX=CIMS
+# Access log to a file (BaseHTTPRequestHandler writes it to stderr).
+StandardOutput=append:/home/mats.dahlberg/GitHub/CIMS/logs/cims-web.log
+StandardError=inherit
 
 [Install]
 WantedBy=default.target
